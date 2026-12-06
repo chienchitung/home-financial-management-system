@@ -35,13 +35,18 @@ function LedgerApp() {
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [importOpen,setImportOpen]=useState(false);
   const [account,setAccount]=useState<{name:string;email:string}|null>(null);
-  const [storage,setStorage]=useState<{mode:string;canReset:boolean}>({mode:'file',canReset:true});
+  const [storage,setStorage]=useState<{mode:string;canReset:boolean}>({mode:'file',canReset:false});
   useEffect(()=>{
     const today=taipeiToday();setToday(today);setMonth(today.slice(0,7));
     fetch('/api/auth/session').then(response=>response.json()).then(result=>{setAccount(result.user??null);setStorage({mode:result.storage,canReset:!!result.canReset});}).catch(()=>{});
     fetch('/api/demo').then(async response=>{if(response.status===401){window.location.href='/login';return;}const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error);setData(result);})
       .catch(cause=>{setError(true);setMessage((cause instanceof Error&&cause.message)||'無法載入帳本，請重新整理。');});
   },[]);
+  useEffect(()=>{
+    if(!message||error)return;
+    const timer=setTimeout(()=>setMessage(''),6000);
+    return ()=>clearTimeout(timer);
+  },[message,error]);
   async function send(action:string,fields:Record<string,unknown>,done:string):Promise<Ledger|undefined> {
     setBusy(true);setMessage('');
     try {
@@ -93,24 +98,38 @@ function LedgerApp() {
   const billGaps=[notStarted.length?`${notStarted.length} 份未收到`:'',pending.length?`${pending.length} 份待核對`:''].filter(Boolean).join('、');
   const steps=report?[
     {title:'設定固定帳單',done:scheduleCount>0,detail:scheduleCount?`已設定 ${scheduleCount} 項`:'例如卡費、電費，系統會提醒缺漏',action:'設定固定帳單',go:()=>navigate('帳單','fixed-settings')},
-    {title:'本月帳單收齊',done:report.billsComplete,detail:report.billsComplete?'已確認收齊':billGaps?`還有 ${billGaps}`:`已加入 ${monthlyBills.length} 份，待確認沒有缺漏`,action:'處理帳單',go:()=>navigate('帳單','month-checklist')},
+    {title:'本月帳單收齊',done:report.billsComplete,detail:report.billsComplete?'已確認收齊':billGaps?`還有 ${billGaps}`:monthlyBills.length===0?'還沒有帳單，先加入第一張，或確認本月無帳單':`已加入 ${monthlyBills.length} 份，待確認沒有缺漏`,action:'處理帳單',go:()=>navigate('帳單','month-checklist')},
     {title:'填寫投入與股息',done:report.investment!==null&&report.dividends!==null,detail:report.investment!==null&&report.dividends!==null?'已填寫':`${[report.investment===null?'投入':'',report.dividends===null?'股息':''].filter(Boolean).join('、')}待填寫`,action:'填寫投入與股息',go:()=>navigate('收入與投資','investment-amount')},
     {title:'確認薪資入帳',done:report.salaryReceived,detail:report.salaryReceived?'已入帳':'目前為預估',action:'填寫入帳日',go:()=>navigate('收入與投資','salary-received')},
   ]:[];
   const doneSteps=steps.filter(step=>step.done).length;
+  const isEmptyLedger=scheduleCount===0&&monthlyBills.length===0&&pending.length===0&&activeBills.length===0;
+  const startCard=report&&isEmptyLedger&&<section className="panel start-card" aria-label="開始使用">
+    <div className="section-title"><h2>開始使用</h2></div>
+    <p>這是剛建立的雲端帳本，還沒有帳單資料。</p>
+    <div className="start-actions">
+      <button className="primary" disabled={busy} onClick={()=>navigate('帳單','fixed-settings')}>先設定固定帳單</button>
+      <button disabled={busy} onClick={addManualBill}>直接新增第一張帳單</button>
+    </div>
+  </section>;
   const progress=report&&<section className="panel progress" aria-label="本月進度">
     <div className="section-title"><h2>{monthLabel(month)}進度</h2><span className={'badge '+(doneSteps===steps.length?'':'pending')}>完成 {doneSteps}／{steps.length}</span></div>
     <div className="progress-bar" role="presentation"><div style={{width:`${doneSteps/steps.length*100}%`}}/></div>
-    {doneSteps<steps.length&&<ol className="steps">{steps.map(step=><li key={step.title} className={step.done?'done':''}>
+    <ol className="steps">{steps.map(step=><li key={step.title} className={step.done?'done':''}>
       <span className="step-mark" aria-hidden="true">{step.done?<Icon name="check"/>:null}</span>
       <div><b>{step.title}<span className="visually-hidden">{step.done?'（已完成）':'（未完成）'}</span></b><small>{step.detail}</small></div>
-      {!step.done&&<button disabled={busy} onClick={step.go}>{step.action}</button>}
-    </li>)}</ol>}
+      <button disabled={busy} onClick={step.go}>{step.done?'查看':step.action}</button>
+    </li>)}</ol>
     {doneSteps===steps.length&&<p className="all-done">本月資料已完整。</p>}
   </section>;
+  const blockers=[
+    ...notStarted.map(item=>({id:`schedule-${item.id}`,label:`${item.title}（尚未收到）`})),
+    ...pending.map(draft=>({id:`draft-${draft.id}`,label:`${draft.title||'未命名帳單'}（待核對）`})),
+  ];
   const confirmation=report&&<div className="month-confirm" role="region" aria-label="本月資料完整度">
     <div><span className={'badge '+(report.billsComplete?'':'pending')}>{report.billsComplete?'帳單已收齊':'帳單待確認'}</span>
-      <small>{report.billsComplete?'新增或修改帳單會重新開啟確認。':!canComplete?`還有 ${billGaps}。`:'確認沒有缺漏後按此（與繳款無關）。'}</small></div>
+      <small>{report.billsComplete?'新增或修改帳單會重新開啟確認。':!canComplete?`還有 ${billGaps}。`:'確認沒有缺漏後按此（與繳款無關）。'}</small>
+      {!report.billsComplete&&!canComplete&&blockers.length>0&&<ul className="missing-links">{blockers.map(blocker=><li key={blocker.id}><a href={'#'+blocker.id} onClick={event=>{event.preventDefault();setDestination({id:blocker.id});}}>{blocker.label}</a></li>)}</ul>}</div>
     <button disabled={busy||(!report.billsComplete&&!canComplete)} onClick={()=>send('complete_month',{month,complete:!report.billsComplete},report.billsComplete?'已重新開啟本月帳單確認。':'已確認本月帳單收齊。')}>{report.billsComplete?'重新開啟確認':'本月帳單都已加入'}</button>
   </div>;
 
@@ -125,6 +144,7 @@ function LedgerApp() {
     <header><h1>{tab==='總覽'?'收支總覽':tab}</h1><span className="badge demo-badge">{storage.mode==="postgres"?"雲端同步":"本機 Demo"}</span></header>
     {message&&<div className={'notice floating-notice '+(error?'error':'')}><span role={error?'alert':'status'}>{message}</span><button aria-label="關閉提示" onClick={()=>setMessage('')}>×</button></div>}
     {!data&&!message&&<p role="status">載入中…</p>}
+    {!data&&error&&message&&<div className="panel load-error" role="alert"><p>{message}</p><button className="primary" onClick={()=>window.location.reload()}>重新載入</button></div>}
     {data&&report&&<>
       <div className="month-nav" role="group" aria-label="切換月份">
         <button type="button" aria-label="上個月" disabled={busy} onClick={()=>changeMonth(shiftMonth(month,-1))}>‹</button>
@@ -133,6 +153,7 @@ function LedgerApp() {
         <button type="button" aria-label="下個月" disabled={busy} onClick={()=>changeMonth(shiftMonth(month,1))}>›</button>
         {today&&month!==today.slice(0,7)&&<button type="button" className="text-button" disabled={busy} onClick={()=>changeMonth(today.slice(0,7))}>回到本月</button>}
       </div>
+      {tab==='總覽'&&startCard}
       {tab==='總覽'&&progress}
       {tab==='總覽'&&<section className="stats" aria-label="每月收支">{[
         {label:report.salaryReceived&&report.dividends!==null?'實際收入':'收入',value:money(report.income),detail:[report.salaryReceived?'薪資已入帳':'薪資為預估',report.dividends===null?'股息待填寫':''].filter(Boolean).join('，'),icon:'income' as const},
@@ -192,12 +213,13 @@ function LedgerApp() {
         <TrackedForm key={month+'-income'} className="income-grid" onSave={async form=>!!await send('month_income',{month,salary:Number(form.get('salary')),receivedOn:form.get('receivedOn'),
           amount:optionalAmount(form.get('amount')),dividends:optionalAmount(form.get('dividends'))},'已儲存本月收入與投資。')}>
           <fieldset><legend>薪資</legend>
-            <label>薪資金額<input name="salary" type="number" min="0" max="999999999" step="1" required defaultValue={report.salary}/></label>
+            <label>薪資金額<input name="salary" type="number" inputMode="numeric" min="0" max="999999999" step="1" required defaultValue={report.salary}/></label>
+            <small className="field-hint">只能填數字，不用加逗號或 NT$</small>
             <label>實際入帳日（未入帳留白）<input id="salary-received" name="receivedOn" type="date" max={today} defaultValue={data.salaryReceipts?.[month]??''}/></label>
           </fieldset>
           <fieldset><legend>投資</legend>
-            <label>本月新投入<input id="investment-amount" name="amount" type="number" min="0" max="999999999" step="1" placeholder="待填寫" defaultValue={investment?.amount??''}/></label>
-            <label>本月股息<input name="dividends" type="number" min="0" max="999999999" step="1" placeholder="待填寫" defaultValue={investment?.dividends??''}/></label>
+            <label>本月新投入<input id="investment-amount" name="amount" type="number" inputMode="numeric" min="0" max="999999999" step="1" placeholder="待填寫" defaultValue={investment?.amount??''}/></label>
+            <label>本月股息<input name="dividends" type="number" inputMode="numeric" min="0" max="999999999" step="1" placeholder="待填寫" defaultValue={investment?.dividends??''}/></label>
           </fieldset>
           <details className="help"><summary>怎麼填？</summary>
             <p>薪資：預設月薪 {money(data.salary)}，可逐月修改；填入實際入帳日才算已入帳。</p>

@@ -37,7 +37,8 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
         <label>類型<select value={source} onChange={event=>{setSource(event.target.value as Draft['source']);setScheduleId('');}}><option value="paper">固定帳單</option><option value="card">信用卡</option></select></label>
         <label>帳單月份<input type="month" required value={selectedMonth} onInput={event=>{setSelectedMonth(event.currentTarget.value);setScheduleId('');}} onChange={event=>{setSelectedMonth(event.target.value);setScheduleId('');}}/></label>
         <label>屬於哪個固定項目？<select value={scheduleId} onChange={event=>setScheduleId(event.target.value)}><option value="">單次帳單／尚未對應</option>{(data.schedules??[]).filter(item=>isExpected(item,selectedMonth)&&item.source===source).map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
-        <label>應繳金額<input name="amount" type="number" min="0" max="999999999" step="1" required defaultValue={!editing && (record.amountUnfilled || (record.scheduleId && record.amount===0 && !record.original)) ? '' : record.amount}/></label>
+        <label>應繳金額<input name="amount" type="number" inputMode="numeric" min="0" max="999999999" step="1" required defaultValue={!editing && (record.amountUnfilled || (record.scheduleId && record.amount===0 && !record.original)) ? '' : record.amount}/></label>
+        <small className="field-hint">只能填數字，不用加逗號或 NT$</small>
         <label>繳費期限<input name="due" type="date" required defaultValue={record.due}/></label>
         <label className="check-label"><input name="autoDebit" type="checkbox" defaultChecked={record.autoDebit}/>自動扣款</label>
         {source==='paper' && <label className="check-label"><input name="coveredByCard" type="checkbox" defaultChecked={record.coveredByCard}/>由信用卡代繳（含於卡費，不另計支出）</label>}
@@ -95,7 +96,7 @@ export function MonthBills({ data, month, busy, send, openDraft, editBill }: {
     {data.schedules?.length ? '本月沒有排定的固定帳單。' : '本月還沒有帳單。按「新增帳單」開始，或先設定固定帳單，系統會提醒缺漏。'}
   </p>;
   return <div className="bill-rows">
-    {notReceived.map(item=><div className="record" key={'schedule-'+item.id}>
+    {notReceived.map(item=><div className="record" id={'schedule-'+item.id} key={'schedule-'+item.id}>
       <div><b>{item.title}</b><small>每期 {item.dueDay} 日</small></div>
       <span className="badge muted">尚未收到</span>
       <div className="record-actions"><button disabled={busy} onClick={async()=>{
@@ -110,7 +111,7 @@ export function MonthBills({ data, month, busy, send, openDraft, editBill }: {
 
 export function DraftRow({ draft, busy, open, showMonth }: { draft: Draft; busy: boolean; open: ()=>void; showMonth?: boolean }) {
   const bank = draft.source==='bank';
-  return <div className="record">
+  return <div className="record" id={'draft-'+draft.id}>
     <div><button type="button" className="row-link" disabled={busy} onClick={open}>{draft.title || '未命名帳單'}</button>
       <small>{[showMonth?draft.month:'', bank?'存款對帳單，僅供查閱':draft.due?'期限 '+draft.due:''].filter(Boolean).join(' · ')}</small></div>
     {!bank&&<span className="badge pending">待核對</span>}
