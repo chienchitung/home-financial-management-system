@@ -166,3 +166,17 @@ Demo 帳本儲存在本機 JSON；新上傳照片會保存在本機附件目錄�
 - `vercel.json` 將 Vercel 函式固定在 `sin1`（Singapore），與資料庫同區以降低延遲。
 - 首次建表改用交易級 advisory lock：Neon 連線池為交易模式，工作階段鎖可能鎖在無法解鎖的連線上。
 - `LEDGER_DEFAULT_SALARY` 設定時即為預設月薪的依據，不再只在帳本建立當下寫入。
+
+## 16. v0.27 正規化資料表
+
+- 帳本改以正規化資料表儲存（`households`、`bills`、`drafts`、`draft_rows`、
+  `schedules`、`entries`、`investments`、`salary_receipts`、`completed_months`），
+  一筆帳單一列，可直接在 Neon Tables 檢視與 SQL 查詢；完整設計見
+  `docs/data-architecture.md`，遷移腳本見 `scripts/migrate-to-normalized-schema.sql`。
+- 金額以整數分（`bigint`）儲存，程式仍以整數新台幣運算，換算只在
+  `lib/repository.ts` 邊界進行；另有 `v_bills` / `v_monthly_totals` 檢視表以元顯示。
+- 商業邏輯（`lib/store.ts`、`lib/summary.ts`）、畫面與登入皆不動；
+  舊 `ledgers` JSONB 整列保留當備份，新程式不再讀寫。
+- 同一張卡同一個月只能有一筆有效卡費，由資料庫唯一索引防呆。
+- 驗證：`npm test`（`db.test.cjs` 需 `TEST_DATABASE_URL` 指向可拋棄資料庫）、
+  Vercel 預覽部署 READY、遷移前後逐筆核對（見遷移腳本 §D）。
