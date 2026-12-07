@@ -69,6 +69,7 @@ export function MonthlyTrend({ month, totals, onMonth }: TrendProps) {
         <span className="legend-missing">— 尚無紀錄</span>
       </div>
     </div>
+    {range===12&&<p className="chart-scroll-hint">左右滑動可查看其他月份。</p>}
     <div className="trend-scroll" ref={scroll}>
       <div ref={plot} className={range === 6 ? "monthly-chart six-months" : "monthly-chart"}>
         <svg className="trend-plot" viewBox={`0 0 ${width} 288`} role="img" aria-labelledby={`${id}-chart-title ${id}-description`}>
@@ -105,7 +106,6 @@ export function MonthlyTrend({ month, totals, onMonth }: TrendProps) {
         </svg>
       </div>
     </div>
-    {range===12&&<p className="chart-scroll-hint">左右滑動可查看其他月份。</p>}
     <div className="trend-selected" role="status" aria-live="polite">
       <b>{year} 年 {Number(month.slice(5))} 月</b>
       {selected ? <dl>
