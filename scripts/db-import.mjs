@@ -53,6 +53,11 @@ try {
   for (const table of ['draft_rows', 'bills', 'drafts', 'entries', 'schedules', 'investments', 'salary_receipts', 'completed_months']) {
     await client.query(`DELETE FROM ${table} WHERE household_id = $1`, [ledgerId]);
   }
+  // Attachments first: bills and drafts reference them by foreign key.
+  for (const file of attachments) {
+    await client.query('INSERT INTO attachments (id, ledger_id, name, type, bytes) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING',
+      [file.id, ledgerId, file.name, file.type, file.bytes]);
+  }
   for (const [index, item] of (data.schedules ?? []).entries()) {
     await client.query(
       `INSERT INTO schedules (id, household_id, title, source, start_month, end_month, interval, due_day, auto_debit, covered_by_card, position)
@@ -109,10 +114,6 @@ try {
       [ledgerId, month, completed]);
   }
   await client.query('INSERT INTO ledger_events (ledger_id, action, actor, version) VALUES ($1, $2, $3, $4)', [ledgerId, 'import', 'import', version]);
-  for (const file of attachments) {
-    await client.query('INSERT INTO attachments (id, ledger_id, name, type, bytes) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING',
-      [file.id, ledgerId, file.name, file.type, file.bytes]);
-  }
   await client.query('COMMIT');
   console.log(`已匯入帳本「${ledgerId}」：${data.bills.length} 份帳單、${data.drafts.length} 份草稿、${attachments.length} 張照片。`);
 } catch (error) {
