@@ -40,8 +40,8 @@ test('storage mode follows DATABASE_URL and refuses local files on Vercel',{skip
 test('a new database creates the schema and an empty household ledger',{skip},async()=>{
   const ledger=await repo.loadLedger();
   assert.deepEqual([ledger.bills.length,ledger.drafts.length,ledger.salary],[0,0,50000]);
-  const tables=(await query(`SELECT table_name FROM information_schema.tables WHERE table_schema=$1 ORDER BY 1`,[schema])).map(row=>row.table_name);
-  assert.deepEqual(tables,['attachments','ledger_events','ledgers']);
+  const tables=(await query(`SELECT table_name FROM information_schema.tables WHERE table_schema=$1 AND table_type='BASE TABLE' ORDER BY 1`,[schema])).map(row=>row.table_name);
+  assert.deepEqual(tables,['attachments','bills','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules']);
   process.env.LEDGER_DEFAULT_SALARY='61000';
   try{assert.equal((await repo.loadLedger()).salary,61000);}finally{process.env.LEDGER_DEFAULT_SALARY='50000';}
 });
@@ -50,12 +50,29 @@ test('changes persist with version, actor and event log; rejected input changes 
   const month=(await repo.loadLedger()).month;
   await repo.runAction({action:'investment',month,amount:10000,dividends:0},'owner@example.com');
   assert.deepEqual((await repo.loadLedger()).investments[month],{amount:10000,dividends:0});
-  const [row]=await query('SELECT version, updated_by FROM ledgers WHERE id=$1',['unit']);
+  const [row]=await query('SELECT version, updated_by FROM households WHERE id=$1',['unit']);
   assert.deepEqual(row,{version:2,updated_by:'owner@example.com'});
   await assert.rejects(repo.runAction({action:'investment',month,amount:-1,dividends:0}),store.LedgerError);
   await assert.rejects(repo.runAction({action:'reset'}),/正式帳本不能重設/);
-  assert.equal((await query('SELECT version FROM ledgers WHERE id=$1',['unit']))[0].version,2);
+  assert.equal((await query('SELECT version FROM households WHERE id=$1',['unit']))[0].version,2);
   assert.deepEqual(await query('SELECT action, actor, version FROM ledger_events WHERE ledger_id=$1',['unit']),[{action:'investment',actor:'owner@example.com',version:2}]);
+});
+
+test('card bills are one row each, stored as integer cents, and duplicates are rejected',{skip},async()=>{
+  const month=(await repo.loadLedger()).month;
+  const created=await repo.runAction({action:'manual_draft',month});
+  const draft=created.drafts.at(-1);
+  await repo.runAction({action:'save_draft',id:draft.id,title:'玉山信用卡',month,due:month+'-07',amount:19058,source:'card'});
+  const ledger=await repo.runAction({action:'confirm',id:draft.id,title:'玉山信用卡',month,due:month+'-07',amount:19058,source:'card'});
+  assert.equal(ledger.bills.find(bill=>bill.id===draft.id).amount,19058);
+  const [bill]=await query('SELECT title, month, amount_cents, source, paid_on FROM bills WHERE id=$1',[draft.id]);
+  assert.deepEqual({title:bill.title,month:bill.month,amount_cents:Number(bill.amount_cents),source:bill.source,paid_on:bill.paid_on},
+    {title:'玉山信用卡',month,amount_cents:1905800,source:'card',paid_on:null});
+  const [view]=await query('SELECT amount_nt FROM v_bills WHERE id=$1',[draft.id]);
+  assert.equal(Number(view.amount_nt),19058);
+  await assert.rejects(query(
+    `INSERT INTO bills (id, household_id, title, month, due, amount_cents, source) VALUES ($1,'unit','玉山信用卡',$2,$3,1905800,'card')`,
+    ['dup-card-bill',month,month+'-07']),/duplicate key|unique/i);
 });
 
 test('concurrent writes are serialised without losing updates',{skip},async()=>{
@@ -91,6 +108,7 @@ test('import script copies a local ledger and photos, and will not overwrite wit
     assert.match(run(),/1 份帳單、0 份草稿、1 張照片/);
     process.env.LEDGER_ID='imported';
     assert.equal((await repo.loadLedger()).totals['2026-11'].expenses,900);
+    assert.equal(Number((await query(`SELECT amount_cents FROM bills WHERE id='b'`))[0].amount_cents),90000);
     assert.equal(Buffer.from((await repo.loadAttachment(id)).bytes).toString(),'photo');
     await repo.runAction({action:'manual_draft',month:'2026-11'});
     assert.throws(()=>run(),/已有 .* 次修改，未覆寫/);
