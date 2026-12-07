@@ -161,7 +161,9 @@ ledgers             保留不動：舊 JSONB 文件整列凍結當備份，新�
 - **遷移後、合併前發現問題**：新表是純新增，舊程式完全不受影響；
   直接刪除新表（或放著不管），不用回滾。
 - **合併後發現問題**：立即在 Vercel 將正式部署回滾到上一個部署
-  （`dpl_FWiuxXkro4r8b9AyzX4pzypdt466`，PR #2 的版本），
+  （`dpl_8xVSdZVNp243Q9LdSPJhYY1YWj2S`，PR #5 合併後的正式站，
+  main `7a1f0026b869f4bc71d3963cf3473d80aa211836`；回滾前請先在 Vercel
+  部署清單確認目前正式部署仍是這一個），
   舊程式會繼續讀寫 `ledgers` JSONB——遷移沒有改過它，資料完好。
   問題修好後重新遷移（冪等，可重跑）再部署。
 - **絕對不要做的事**：不要手動改 `ledgers.data` 去「配合」新表；
@@ -180,10 +182,11 @@ FROM bills ORDER BY month, title;
 
 ## 8. 驗證清單
 
-- [ ] `npm test`：`store.test.cjs`（8 組，檔案模式，不動）與 `auth.test.cjs` 通過；
-  `db.test.cjs` 需 `TEST_DATABASE_URL` 指向可拋棄資料庫（見測試檔開頭說明）。
+- [x] `npm test`：`store.test.cjs` 與 `auth.test.cjs` 合計 13 組全數通過；
+  `db.test.cjs` 7/7 通過（含 8 並行寫入測試；見測試檔開頭說明，
+  以 `TEST_DATABASE_URL` 指向可拋棄資料庫）。
 - [ ] Vercel 預覽部署 READY（等同 `next build` 通過）。
-- [ ] 遷移乾跑：交易內執行遷移 SQL 後 `ROLLBACK`，核對查詢全數通過。
+- [x] 遷移乾跑：交易內執行遷移 SQL 後 `ROLLBACK`，核對查詢全數通過。
 - [ ] 遷移實跑：核對查詢全數通過（5 筆卡費逐筆一致）。
 - [ ] 合併後正式部署 READY，正式站開啟正常，帳本數字與遷移前一致。
 
