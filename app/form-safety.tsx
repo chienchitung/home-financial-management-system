@@ -92,17 +92,18 @@ export function TrackedForm({ onSave, onSaved, children, onChangeCapture, onRese
   const feedbackId = useId();
   const latest = useRef({ onSave, onSaved }); latest.current = { onSave, onSaved };
   useEffect(() => { const element = form.current; return () => { if (element) dirty.delete(element); }; }, [dirty]);
+  function showFieldError(element: HTMLInputElement | HTMLSelectElement) {
+    element.setAttribute('aria-invalid', 'true');
+    element.setAttribute('aria-describedby', feedbackId);
+    setFeedback(fieldError(element));
+  }
   async function save() {
     const element = form.current;
     if (!element || inFlight.current) return false;
     if (!element.reportValidity()) {
       const invalid = element.querySelector<HTMLInputElement | HTMLSelectElement>(':invalid');
       invalid?.focus();
-      if (invalid) {
-        invalid.setAttribute('aria-invalid', 'true');
-        invalid.setAttribute('aria-describedby', feedbackId);
-        setFeedback(fieldError(invalid));
-      }
+      if (invalid) showFieldError(invalid);
       return false;
     }
     inFlight.current = true;
@@ -115,7 +116,14 @@ export function TrackedForm({ onSave, onSaved, children, onChangeCapture, onRese
       return ok;
     } finally { inFlight.current = false; }
   }
-  return <form {...props} ref={form} onChangeCapture={event => {
+  return <form {...props} ref={form} onInvalidCapture={() => {
+    // Native constraint validation blocks the submit event on invalid input,
+    // so save() never runs for ordinary save attempts. Catch the invalid event
+    // here so the Chinese field error and ARIA attributes are still applied,
+    // while native validation (bubble + focus) is left untouched.
+    const invalid = form.current?.querySelector<HTMLInputElement | HTMLSelectElement>(':invalid');
+    if (invalid) showFieldError(invalid);
+  }} onChangeCapture={event => {
     revision.current += 1;
     (event.target as HTMLElement).removeAttribute?.('aria-invalid');
     if (form.current) dirty.set(form.current, { form: form.current, save });
