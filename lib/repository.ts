@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Pool } from 'pg';
-import type { Snapshot } from './model';
+import { Pool, type PoolClient } from 'pg';
+import type { Bill, Draft, Entry, Schedule, Snapshot } from './model';
 import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
 import { apply, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
@@ -37,6 +37,278 @@ function withConfiguredSalary(data: Snapshot) {
   return configured && Number.isSafeInteger(salary) && salary >= 0 ? { ...data, salary } : data;
 }
 
+// ---------------------------------------------------------------------------
+// Normalized Postgres storage (v0.27). Amounts are stored as integer cents
+// (NT$ 1 = 100) in bigint columns and converted at this boundary only; all
+// business rules in lib/store.ts and lib/summary.ts still work in integer
+// NT$. pg returns bigint as a string for plain SELECTs and as a JSON number
+// for the to_jsonb load below, so every cents value is parsed once here
+// with Number() (exact below 2^53; the largest stored value is
+// 999,999,999 NT$ = 99,999,999,900 cents).
+// ---------------------------------------------------------------------------
+const toCents = (nt: number | null | undefined): number | null =>
+  nt === null || nt === undefined ? null : nt * 100;
+const fromCents = (cents: string | number | null | undefined): number | null =>
+  cents === null || cents === undefined ? null : Number(cents) / 100;
+const fromCentsRequired = (cents: string | number | null | undefined): number =>
+  Number(cents ?? 0) / 100;
+/** pg returns date columns as Date objects (midnight UTC); format back to YYYY-MM-DD. */
+const toDateString = (value: Date | string | null | undefined): string | undefined => {
+  if (value === null || value === undefined) return undefined;
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return value.slice(0, 10);
+};
+const toIsoString = (value: Date | string | null | undefined): string | undefined => {
+  if (value === null || value === undefined) return undefined;
+  // Normalise through Date so a JSON "+00:00" string becomes the same "Z" form pg Date values produced.
+  return new Date(value).toISOString();
+};
+
+type HouseholdRow = { current_month: string; salary_cents: string | number; synced: boolean; version: number };
+type BillRow = {
+  id: string; title: string; month: string; due: Date | string; amount_cents: string | number; source: string;
+  manual: boolean; amount_unfilled: boolean; covered_by_card: boolean; auto_debit: boolean;
+  schedule_id: string | null; attachment_id: string | null;
+  original_title: string | null; original_month: string | null; original_due: Date | string | null; original_amount_cents: string | number | null;
+  paid_on: Date | string | null; voided_on: Date | string | null;
+};
+type DraftRow = Omit<BillRow, 'paid_on' | 'voided_on'>;
+type DraftRowRow = { id: string; draft_id: string; row_date: Date | string; label: string; amount_cents: string | number; kind: string };
+type ScheduleRow = {
+  id: string; title: string; source: string; start_month: string; end_month: string | null;
+  interval: number; due_day: number; auto_debit: boolean; covered_by_card: boolean;
+};
+type EntryRow = { id: string; entry_date: Date | string; label: string; amount_cents: string | number; kind: string };
+
+function toOriginal(row: { original_title: string | null; original_month: string | null; original_due: Date | string | null; original_amount_cents: string | number | null }) {
+  if (row.original_title === null && row.original_month === null && row.original_due === null && row.original_amount_cents === null) return undefined;
+  return {
+    title: row.original_title ?? '',
+    month: row.original_month ?? '',
+    due: toDateString(row.original_due) ?? '',
+    amount: fromCentsRequired(row.original_amount_cents),
+  };
+}
+function toBill(row: BillRow): Bill {
+  return {
+    id: row.id, title: row.title, month: row.month, due: toDateString(row.due) ?? '',
+    amount: fromCentsRequired(row.amount_cents), source: row.source as Bill['source'],
+    ...(row.manual ? { manual: true } : {}),
+    ...(row.amount_unfilled ? { amountUnfilled: true } : {}),
+    ...(row.covered_by_card ? { coveredByCard: true } : {}),
+    ...(row.auto_debit ? { autoDebit: true } : {}),
+    ...(row.schedule_id ? { scheduleId: row.schedule_id } : {}),
+    ...(row.attachment_id ? { attachmentId: row.attachment_id } : {}),
+    ...(() => { const original = toOriginal(row); return original ? { original } : {}; })(),
+    ...(row.paid_on ? { paidOn: toDateString(row.paid_on) } : {}),
+    ...(row.voided_on ? { voidedOn: toIsoString(row.voided_on) } : {}),
+  };
+}
+function toDraft(row: DraftRow, rows: Entry[]): Draft {
+  return {
+    id: row.id, title: row.title, month: row.month, due: toDateString(row.due) ?? '',
+    amount: fromCentsRequired(row.amount_cents), source: row.source as Draft['source'],
+    ...(row.manual ? { manual: true } : {}),
+    ...(row.amount_unfilled ? { amountUnfilled: true } : {}),
+    ...(row.covered_by_card ? { coveredByCard: true } : {}),
+    ...(row.auto_debit ? { autoDebit: true } : {}),
+    ...(row.schedule_id ? { scheduleId: row.schedule_id } : {}),
+    ...(row.attachment_id ? { attachmentId: row.attachment_id } : {}),
+    ...(() => { const original = toOriginal(row); return original ? { original } : {}; })(),
+    ...(rows.length ? { rows } : {}),
+  };
+}
+
+/** Assemble the in-memory Snapshot document from the normalized tables.
+ * One round trip: a single UNION ALL returns every row as a JSONB payload
+ * (to_jsonb), grouped by kind in memory. The first version ran 8 sequential
+ * queries here (a pg client cannot run queries concurrently); on a slow link
+ * that made every action — and every concurrent writer waiting behind the
+ * household row lock — 8x slower than the old single-query document load,
+ * enough to trip the pool's 10s connection timeout. Amounts arrive as JSON
+ * numbers and dates as ISO strings; the converters above already accept
+ * both forms, so the mapping below is unchanged. */
+async function loadSnapshot(client: PoolClient, id: string): Promise<Snapshot> {
+  const { rows } = await client.query<{ kind: string; row: Record<string, any> }>(
+    `SELECT 'household' AS kind, to_jsonb(h) AS row FROM households h WHERE h.id = $1
+     UNION ALL SELECT 'bill', to_jsonb(b) FROM bills b WHERE b.household_id = $1
+     UNION ALL SELECT 'draft', to_jsonb(d) FROM drafts d WHERE d.household_id = $1
+     UNION ALL SELECT 'draft_row', to_jsonb(r) FROM draft_rows r WHERE r.household_id = $1
+     UNION ALL SELECT 'schedule', to_jsonb(s) FROM schedules s WHERE s.household_id = $1
+     UNION ALL SELECT 'entry', to_jsonb(e) FROM entries e WHERE e.household_id = $1
+     UNION ALL SELECT 'investment', to_jsonb(i) FROM investments i WHERE i.household_id = $1
+     UNION ALL SELECT 'receipt', to_jsonb(sr) FROM salary_receipts sr WHERE sr.household_id = $1
+     UNION ALL SELECT 'completed', to_jsonb(c) FROM completed_months c WHERE c.household_id = $1`,
+    [id]);
+  const byKind = new Map<string, Record<string, any>[]>();
+  for (const { kind, row } of rows) {
+    const list = byKind.get(kind) ?? [];
+    list.push(row);
+    byKind.set(kind, list);
+  }
+  const household = byKind.get('household')?.[0] as HouseholdRow | undefined;
+  if (!household) throw new Error('找不到帳本。');
+  const byPosition = (a: Record<string, any>, b: Record<string, any>) =>
+    (a.position - b.position) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const bills = ((byKind.get('bill') ?? []).sort(byPosition) as unknown) as BillRow[];
+  const drafts = ((byKind.get('draft') ?? []).sort(byPosition) as unknown) as DraftRow[];
+  const draftRows = ((byKind.get('draft_row') ?? []).sort((a, b) =>
+    (a.draft_id < b.draft_id ? -1 : a.draft_id > b.draft_id ? 1 : 0) || byPosition(a, b)) as unknown) as DraftRowRow[];
+  const schedules = ((byKind.get('schedule') ?? []).sort(byPosition) as unknown) as ScheduleRow[];
+  const entries = ((byKind.get('entry') ?? []).sort(byPosition) as unknown) as EntryRow[];
+  const investments = byKind.get('investment') ?? [];
+  const receipts = byKind.get('receipt') ?? [];
+  const completed = byKind.get('completed') ?? [];
+  const rowsByDraft = new Map<string, Entry[]>();
+  for (const row of draftRows) {
+    const list = rowsByDraft.get(row.draft_id) ?? [];
+    list.push({ id: row.id, date: toDateString(row.row_date) ?? '', label: row.label, amount: fromCentsRequired(row.amount_cents), kind: row.kind as Entry['kind'] });
+    rowsByDraft.set(row.draft_id, list);
+  }
+  const data: Snapshot = {
+    month: household.current_month,
+    salary: fromCentsRequired(household.salary_cents),
+    synced: household.synced,
+    drafts: drafts.map(row => toDraft(row, rowsByDraft.get(row.id) ?? [])),
+    bills: bills.map(toBill),
+    entries: entries.map(row => ({ id: row.id, date: toDateString(row.entry_date) ?? '', label: row.label, amount: fromCentsRequired(row.amount_cents), kind: row.kind as Entry['kind'] })),
+    schedules: schedules.map(row => ({
+      id: row.id, title: row.title, source: row.source as Schedule['source'],
+      startMonth: row.start_month, ...(row.end_month ? { endMonth: row.end_month } : {}),
+      interval: row.interval as Schedule['interval'], dueDay: row.due_day,
+      autoDebit: row.auto_debit, coveredByCard: row.covered_by_card,
+    })),
+  };
+  if (investments.length) {
+    data.investments = Object.fromEntries(investments.map(row => [row.month, { amount: fromCents(row.amount_cents), dividends: fromCents(row.dividends_cents) }]));
+  }
+  if (receipts.length) {
+    data.salaryReceipts = Object.fromEntries(receipts.map(row => [row.month, toDateString(row.received_on) ?? '']));
+  }
+  if (completed.length) {
+    data.completedMonths = Object.fromEntries(completed.map(row => [row.month, row.completed]));
+  }
+  return data;
+}
+
+/**
+ * Persist a whole Snapshot back to the normalized tables — but only the
+ * difference. The caller passes the snapshot that was loaded before apply()
+ * (`before`) and the result of apply() (`after`); rows are compared in
+ * memory, so an action only writes the rows it actually added, changed or
+ * removed. Unchanged rows are not touched at all (their version does not
+ * bump), and a typical action costs ~12 statements instead of ~35: the
+ * household update, one batched multi-row upsert per changed table, one
+ * delete per table that lost rows, plus the event row. That keeps each
+ * action fast enough that concurrent writers still fit inside the pool's
+ * 10s connection timeout even on a slow link — the old whole-document
+ * rewrite was one UPDATE, so the normalized version must not turn every
+ * small edit into dozens of round trips.
+ * Callers run this inside the same transaction that holds the household
+ * row lock, so a failed apply rolls everything back.
+ */
+function diffRows<T>(before: T[], after: T[], key: (item: T) => string, row: (item: T, index: number) => unknown[]) {
+  const beforeJson = new Map(before.map((item, index) => [key(item), JSON.stringify(row(item, index))]));
+  const upsertRows: unknown[][] = [];
+  const afterKeys = new Set<string>();
+  after.forEach((item, index) => {
+    const k = key(item);
+    afterKeys.add(k);
+    const r = row(item, index);
+    if (beforeJson.get(k) !== JSON.stringify(r)) upsertRows.push(r);
+  });
+  return { upsertRows, removedKeys: [...beforeJson.keys()].filter(k => !afterKeys.has(k)) };
+}
+
+async function upsertMany(client: PoolClient, table: string, columns: string[], rows: unknown[][], conflict: string, setCols: string[]) {
+  if (!rows.length) return;
+  const width = columns.length;
+  const tuples = rows.map((_, r) =>
+    `(${Array.from({ length: width }, (_, c) => `$${r * width + c + 1}`).join(', ')})`).join(', ');
+  await client.query(
+    `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${tuples}
+     ON CONFLICT (${conflict}) DO UPDATE SET ${setCols.map(c => `${c} = EXCLUDED.${c}`).join(', ')},
+       version = ${table}.version + 1, updated_at = now()`,
+    rows.flat());
+}
+
+async function deleteRows(client: PoolClient, table: string, householdId: string, keys: string[], keyCol = 'id') {
+  if (!keys.length) return;
+  await client.query(`DELETE FROM ${table} WHERE household_id = $1 AND ${keyCol} = ANY($2)`, [householdId, keys]);
+}
+
+async function saveSnapshot(client: PoolClient, id: string, before: Snapshot, data: Snapshot, version: number, actor?: string) {
+  await client.query(
+    'UPDATE households SET current_month = $2, salary_cents = $3, synced = $4, version = $5, updated_at = now(), updated_by = $6 WHERE id = $1',
+    [id, data.month, toCents(data.salary), data.synced, version, actor ?? null]);
+  // Schedules first: bills and drafts reference them.
+  const scheduleRow = (item: Schedule, index: number) => [item.id, id, item.title, item.source, item.startMonth, item.endMonth ?? null, item.interval, item.dueDay, item.autoDebit, item.coveredByCard, index];
+  const schedules = diffRows(before.schedules ?? [], data.schedules ?? [], item => item.id, scheduleRow);
+  await upsertMany(client, 'schedules',
+    ['id', 'household_id', 'title', 'source', 'start_month', 'end_month', 'interval', 'due_day', 'auto_debit', 'covered_by_card', 'position'],
+    schedules.upsertRows, 'id',
+    ['title', 'source', 'start_month', 'end_month', 'interval', 'due_day', 'auto_debit', 'covered_by_card', 'position']);
+  await deleteRows(client, 'schedules', id, schedules.removedKeys);
+  const billRow = (item: Bill | Draft, index: number, extra: unknown[]) => {
+    const original = item.original;
+    return [item.id, id, item.title, item.month, item.due || null, toCents(item.amount), item.source,
+      item.manual === true, item.amountUnfilled === true, item.coveredByCard === true, item.autoDebit === true,
+      item.scheduleId ?? null, item.attachmentId ?? null,
+      original?.title ?? null, original?.month ?? null, original?.due || null,
+      original ? toCents(original.amount) : null, index, ...extra];
+  };
+  const billCols = ['id', 'household_id', 'title', 'month', 'due', 'amount_cents', 'source', 'manual', 'amount_unfilled',
+    'covered_by_card', 'auto_debit', 'schedule_id', 'attachment_id',
+    'original_title', 'original_month', 'original_due', 'original_amount_cents', 'position'];
+  const billSet = ['title', 'month', 'due', 'amount_cents', 'source', 'manual', 'amount_unfilled', 'covered_by_card',
+    'auto_debit', 'schedule_id', 'attachment_id', 'original_title', 'original_month', 'original_due',
+    'original_amount_cents', 'position'];
+  const bills = diffRows(before.bills, data.bills, item => item.id,
+    (item, index) => billRow(item, index, [item.paidOn ?? null, item.voidedOn ?? null]));
+  await upsertMany(client, 'bills', [...billCols, 'paid_on', 'voided_on'], bills.upsertRows, 'id', [...billSet, 'paid_on', 'voided_on']);
+  await deleteRows(client, 'bills', id, bills.removedKeys);
+  const drafts = diffRows(before.drafts, data.drafts, item => item.id, (item, index) => billRow(item, index, []));
+  await upsertMany(client, 'drafts', billCols, drafts.upsertRows, 'id', billSet);
+  await deleteRows(client, 'drafts', id, drafts.removedKeys);
+  // Draft rows are diffed across all drafts; rows of a deleted draft are
+  // already gone via CASCADE, so their delete is a harmless no-op.
+  const beforeRows = (before.drafts ?? []).flatMap(draft => (draft.rows ?? []).map(row => ({ draft, row })));
+  const afterRows = (data.drafts ?? []).flatMap(draft => (draft.rows ?? []).map(row => ({ draft, row })));
+  const draftRowValues = ({ draft, row }: { draft: Draft; row: Entry }, index: number) =>
+    [row.id, id, draft.id, row.date, row.label, toCents(row.amount), row.kind, index];
+  const rowsDiff = diffRows(beforeRows, afterRows, ({ row }) => row.id, draftRowValues);
+  await upsertMany(client, 'draft_rows',
+    ['id', 'household_id', 'draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position'],
+    rowsDiff.upsertRows, 'id', ['draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position']);
+  await deleteRows(client, 'draft_rows', id, rowsDiff.removedKeys);
+  const entries = diffRows(before.entries, data.entries, item => item.id,
+    (item, index) => [item.id, id, item.date, item.label, toCents(item.amount), item.kind, index]);
+  await upsertMany(client, 'entries',
+    ['id', 'household_id', 'entry_date', 'label', 'amount_cents', 'kind', 'position'],
+    entries.upsertRows, 'id', ['entry_date', 'label', 'amount_cents', 'kind', 'position']);
+  await deleteRows(client, 'entries', id, entries.removedKeys);
+  const monthDiff = <T>(beforeMap: Record<string, T> | undefined, afterMap: Record<string, T> | undefined, row: (month: string, value: T) => unknown[]) => {
+    const beforeEntries = Object.entries(beforeMap ?? {});
+    const afterEntries = Object.entries(afterMap ?? {});
+    return diffRows(beforeEntries, afterEntries, ([month]) => month, ([month, value]) => row(month, value));
+  };
+  const investments = monthDiff(before.investments, data.investments,
+    (month, value) => [id, month, toCents(value.amount), toCents(value.dividends)]);
+  await upsertMany(client, 'investments', ['household_id', 'month', 'amount_cents', 'dividends_cents'],
+    investments.upsertRows, 'household_id, month', ['amount_cents', 'dividends_cents']);
+  await deleteRows(client, 'investments', id, investments.removedKeys, 'month');
+  const receipts = monthDiff(before.salaryReceipts, data.salaryReceipts,
+    (month, receivedOn) => [id, month, receivedOn]);
+  await upsertMany(client, 'salary_receipts', ['household_id', 'month', 'received_on'],
+    receipts.upsertRows, 'household_id, month', ['received_on']);
+  await deleteRows(client, 'salary_receipts', id, receipts.removedKeys, 'month');
+  const completed = monthDiff(before.completedMonths, data.completedMonths,
+    (month, value) => [id, month, value]);
+  await upsertMany(client, 'completed_months', ['household_id', 'month', 'completed'],
+    completed.upsertRows, 'household_id, month', ['completed']);
+  await deleteRows(client, 'completed_months', id, completed.removedKeys, 'month');
+}
+
 const globalForDb = globalThis as unknown as { ledgerPool?: Pool; ledgerSchema?: Promise<void> };
 function pool() {
   globalForDb.ledgerPool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000 });
@@ -59,17 +331,37 @@ async function ready() {
   })().catch(error => { globalForDb.ledgerSchema = undefined; throw error; });
   return globalForDb.ledgerSchema;
 }
-async function ensureLedger(id: string) {
-  await pool().query('INSERT INTO ledgers (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [id, JSON.stringify(emptyLedger())]);
+/**
+ * Create the household row (and the legacy ledgers anchor row, which
+ * ledger_events and attachments still reference) when they do not exist yet.
+ * The legacy row keeps the empty seed document; new code never reads it.
+ */
+async function ensureHousehold(id: string) {
+  const seed = emptyLedger();
+  await pool().query(
+    `INSERT INTO households (id, current_month, salary_cents, synced) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (id) DO NOTHING`,
+    [id, seed.month, toCents(seed.salary), seed.synced]);
+  await pool().query(
+    'INSERT INTO ledgers (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+    [id, JSON.stringify(seed)]);
 }
 
 export async function loadLedger() {
   const mode = storageMode();
   if (mode === 'unavailable') throw new StorageUnavailable();
   if (mode === 'file') return present(readFile());
-  await ready(); const id = ledgerId(); await ensureLedger(id);
-  const { rows } = await pool().query<{ data: Snapshot }>('SELECT data FROM ledgers WHERE id = $1', [id]);
-  return present(withConfiguredSalary(rows[0].data));
+  await ready(); const id = ledgerId(); await ensureHousehold(id);
+  const client = await pool().connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    const data = await loadSnapshot(client, id);
+    await client.query('COMMIT');
+    return present(withConfiguredSalary(data));
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { client.release(); }
 }
 
 export async function runAction(input: Record<string, unknown>, actor?: string) {
@@ -77,18 +369,23 @@ export async function runAction(input: Record<string, unknown>, actor?: string) 
   if (mode === 'unavailable') throw new StorageUnavailable();
   if (input.action === 'reset' && !resetAllowed()) throw new LedgerError('正式帳本不能重設。');
   if (mode === 'file') return present(mutateFile(input));
-  await ready(); const id = ledgerId(); await ensureLedger(id);
+  await ready(); const id = ledgerId(); await ensureHousehold(id);
   const client = await pool().connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ data: Snapshot; version: number }>('SELECT data, version FROM ledgers WHERE id = $1 FOR UPDATE', [id]);
+    const { rows } = await client.query<{ version: number }>('SELECT version FROM households WHERE id = $1 FOR UPDATE', [id]);
     let known = false;
     if (input.action === 'paper' && typeof input.attachmentId === 'string' && /^[a-f0-9-]{36}$/.test(input.attachmentId)) {
       known = (await client.query('SELECT 1 FROM attachments WHERE id = $1 AND ledger_id = $2', [input.attachmentId, id])).rowCount === 1;
     }
-    const data = apply(withConfiguredSalary(rows[0].data), input, { attachmentExists: () => known });
+    const stored = await loadSnapshot(client, id);
+    // Deep-copy before apply(): apply() mutates the snapshot in place
+    // (drafts.push, bills.push, ...), and withConfiguredSalary is only a
+    // shallow copy, so without this the diff in saveSnapshot would compare
+    // the mutated snapshot against itself and write nothing.
+    const data = apply(withConfiguredSalary(JSON.parse(JSON.stringify(stored)) as Snapshot), input, { attachmentExists: () => known });
     const version = rows[0].version + 1;
-    await client.query('UPDATE ledgers SET data = $2, version = $3, updated_at = now(), updated_by = $4 WHERE id = $1', [id, JSON.stringify(data), version, actor ?? null]);
+    await saveSnapshot(client, id, stored, data, version, actor);
     await client.query('INSERT INTO ledger_events (ledger_id, action, actor, version) VALUES ($1, $2, $3, $4)', [id, String(input.action), actor ?? null, version]);
     await client.query('COMMIT');
     return present(data);
@@ -103,7 +400,7 @@ export async function storeAttachment(file: File) {
   if (mode === 'unavailable') throw new StorageUnavailable();
   if (mode === 'file') return saveFileAttachment(file);
   checkAttachment(file);
-  await ready(); const id = ledgerId(); await ensureLedger(id);
+  await ready(); const id = ledgerId(); await ensureHousehold(id);
   const attachmentId = randomUUID();
   await pool().query('INSERT INTO attachments (id, ledger_id, name, type, bytes) VALUES ($1, $2, $3, $4, $5)',
     [attachmentId, id, file.name.slice(0, 255), file.type, Buffer.from(await file.arrayBuffer())]);
