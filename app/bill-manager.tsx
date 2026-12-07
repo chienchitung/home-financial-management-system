@@ -71,7 +71,7 @@ export function BillList({ bills, busy, send, edit, showMonth }: { bills: Bill[]
   const [payId, setPayId] = useState('');
   const { guard } = useFormSafety();
   const today = taipeiToday();
-  return <>{bills.map(bill=>{ const status = billStatus(bill, today); return <div className="record" key={bill.id}>
+  return <>{bills.map(bill=>{ const status = billStatus(bill, today); return <div className={'record status-'+status.tone} key={bill.id}>
     <div><button type="button" className="row-link" title="查看或修改" disabled={busy} onClick={()=>edit(bill)}>{bill.title}</button>
       <small>{[showMonth?bill.month:'', bill.paidOn?'已繳 '+bill.paidOn:'期限 '+bill.due, bill.autoDebit&&!bill.paidOn?'自動扣款':''].filter(Boolean).join(' · ')}</small></div>
     <span className={'badge '+status.tone}>{status.label}</span>
@@ -111,7 +111,7 @@ export function MonthBills({ data, month, busy, send, openDraft, editBill }: {
 
 export function DraftRow({ draft, busy, open, showMonth }: { draft: Draft; busy: boolean; open: ()=>void; showMonth?: boolean }) {
   const bank = draft.source==='bank';
-  return <div className="record" id={'draft-'+draft.id}>
+  return <div className={bank ? 'record' : 'record status-pending'} id={'draft-'+draft.id}>
     <div><button type="button" className="row-link" disabled={busy} onClick={open}>{draft.title || '未命名帳單'}</button>
       <small>{[showMonth?draft.month:'', bank?'存款對帳單，僅供查閱':draft.due?'期限 '+draft.due:''].filter(Boolean).join(' · ')}</small></div>
     {!bank&&<span className="badge pending">待核對</span>}

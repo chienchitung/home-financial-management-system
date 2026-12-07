@@ -83,6 +83,8 @@ function LedgerApp() {
     if(result)openDraft(result.drafts[result.drafts.length-1]);
   });}
   const report=data&&month?summarize(data,month):undefined;
+  const prevReport=data&&month?summarize(data,shiftMonth(month,-1)):undefined;
+  const balanceDelta=report&&report.balance!==null&&prevReport&&prevReport.balance!==null?report.balance-prevReport.balance:null;
   const activeBills=data?.bills.filter(bill=>!bill.voidedOn)??[];
   const unpaid=activeBills.filter(bill=>!bill.paidOn&&!bill.coveredByCard).sort((a,b)=>a.due.localeCompare(b.due));
   const monthlyBills=activeBills.filter(bill=>bill.month===month);
@@ -159,7 +161,7 @@ function LedgerApp() {
         {label:report.salaryReceived&&report.dividends!==null?'實際收入':'收入',value:money(report.income),detail:[report.salaryReceived?'薪資已入帳':'薪資為預估',report.dividends===null?'股息待填寫':''].filter(Boolean).join('，'),icon:'income' as const},
         {label:'帳單支出',value:report.hasBills||report.billsComplete?money(report.expenses):'資料未齊',detail:report.billsComplete?'帳單已收齊':'帳單尚未收齊',icon:'expense' as const},
         {label:'股票投入',value:report.investment===null?'待填寫':money(report.investment),detail:'本月新撥入投資',icon:'report' as const},
-        {label:'本月預計剩餘',value:report.balance===null?'資料未齊':money(report.balance),detail:report.balance===null?'帳單收齊、投入與股息填寫後顯示':'收入－帳單－投入（非銀行餘額）',icon:'balance' as const},
+        {label:'本月預計剩餘',value:report.balance===null?'資料未齊':money(report.balance),detail:report.balance===null?'帳單收齊、投入與股息填寫後顯示':balanceDelta===null?'收入－帳單－投入（非銀行餘額）':balanceDelta===0?'與上個月相同':balanceDelta>0?'比上個月多 '+money(balanceDelta):'比上個月少 '+money(-balanceDelta),icon:'balance' as const},
       ].map(item=><article className={'metric '+item.icon} key={item.label}><div className="metric-title"><p>{item.label}</p><span className="icon-tile"><Icon name={item.icon}/></span></div><strong>{item.value}</strong><small>{item.detail}</small></article>)}</section>}
       {tab==='總覽'&&<>
         <section className="panel" aria-label="未繳帳單"><div className="section-title"><h2>未繳帳單 <span className="count">{unpaid.length}</span></h2>{unpaid.length>0&&<small>合計 {money(unpaid.reduce((sum,bill)=>sum+bill.amount,0))} · 最近期限 {unpaid[0].due}</small>}</div>
