@@ -41,8 +41,9 @@ function withConfiguredSalary(data: Snapshot) {
 // Normalized Postgres storage (v0.27). Amounts are stored as integer cents
 // (NT$ 1 = 100) in bigint columns and converted at this boundary only; all
 // business rules in lib/store.ts and lib/summary.ts still work in integer
-// NT$. pg returns bigint as a string, so every cents value is parsed once
-// here with Number() (exact below 2^53; the largest stored value is
+// NT$. pg returns bigint as a string for plain SELECTs and as a JSON number
+// for the to_jsonb load below, so every cents value is parsed once here
+// with Number() (exact below 2^53; the largest stored value is
 // 999,999,999 NT$ = 99,999,999,900 cents).
 // ---------------------------------------------------------------------------
 const toCents = (nt: number | null | undefined): number | null =>
@@ -59,27 +60,27 @@ const toDateString = (value: Date | string | null | undefined): string | undefin
 };
 const toIsoString = (value: Date | string | null | undefined): string | undefined => {
   if (value === null || value === undefined) return undefined;
-  if (value instanceof Date) return value.toISOString();
-  return value;
+  // Normalise through Date so a JSON "+00:00" string becomes the same "Z" form pg Date values produced.
+  return new Date(value).toISOString();
 };
 
-type HouseholdRow = { current_month: string; salary_cents: string; synced: boolean; version: number };
+type HouseholdRow = { current_month: string; salary_cents: string | number; synced: boolean; version: number };
 type BillRow = {
-  id: string; title: string; month: string; due: Date; amount_cents: string; source: string;
+  id: string; title: string; month: string; due: Date | string; amount_cents: string | number; source: string;
   manual: boolean; amount_unfilled: boolean; covered_by_card: boolean; auto_debit: boolean;
   schedule_id: string | null; attachment_id: string | null;
-  original_title: string | null; original_month: string | null; original_due: Date | null; original_amount_cents: string | null;
-  paid_on: Date | null; voided_on: Date | null;
+  original_title: string | null; original_month: string | null; original_due: Date | string | null; original_amount_cents: string | number | null;
+  paid_on: Date | string | null; voided_on: Date | string | null;
 };
 type DraftRow = Omit<BillRow, 'paid_on' | 'voided_on'>;
-type DraftRowRow = { id: string; draft_id: string; row_date: Date; label: string; amount_cents: string; kind: string };
+type DraftRowRow = { id: string; draft_id: string; row_date: Date | string; label: string; amount_cents: string | number; kind: string };
 type ScheduleRow = {
   id: string; title: string; source: string; start_month: string; end_month: string | null;
   interval: number; due_day: number; auto_debit: boolean; covered_by_card: boolean;
 };
-type EntryRow = { id: string; entry_date: Date; label: string; amount_cents: string; kind: string };
+type EntryRow = { id: string; entry_date: Date | string; label: string; amount_cents: string | number; kind: string };
 
-function toOriginal(row: { original_title: string | null; original_month: string | null; original_due: Date | null; original_amount_cents: string | null }) {
+function toOriginal(row: { original_title: string | null; original_month: string | null; original_due: Date | string | null; original_amount_cents: string | number | null }) {
   if (row.original_title === null && row.original_month === null && row.original_due === null && row.original_amount_cents === null) return undefined;
   return {
     title: row.original_title ?? '',
@@ -118,205 +119,194 @@ function toDraft(row: DraftRow, rows: Entry[]): Draft {
   };
 }
 
-/** Assemble the in-memory Snapshot document from the normalized tables. */
+/** Assemble the in-memory Snapshot document from the normalized tables.
+ * One round trip: a single UNION ALL returns every row as a JSONB payload
+ * (to_jsonb), grouped by kind in memory. The first version ran 8 sequential
+ * queries here (a pg client cannot run queries concurrently); on a slow link
+ * that made every action — and every concurrent writer waiting behind the
+ * household row lock — 8x slower than the old single-query document load,
+ * enough to trip the pool's 10s connection timeout. Amounts arrive as JSON
+ * numbers and dates as ISO strings; the converters above already accept
+ * both forms, so the mapping below is unchanged. */
 async function loadSnapshot(client: PoolClient, id: string): Promise<Snapshot> {
-  const household = await client.query<HouseholdRow>('SELECT current_month, salary_cents, synced, version FROM households WHERE id = $1', [id]);
-  if (!household.rows[0]) throw new Error('找不到帳本。');
-  const [bills, drafts, draftRows, schedules, entries, investments, receipts, completed] = await (async () => {
-    // One query at a time: a single pg client does not run queries concurrently.
-    const bills = await client.query<BillRow>('SELECT * FROM bills WHERE household_id = $1 ORDER BY position, id', [id]);
-    const drafts = await client.query<DraftRow>('SELECT * FROM drafts WHERE household_id = $1 ORDER BY position, id', [id]);
-    const draftRows = await client.query<DraftRowRow>('SELECT * FROM draft_rows WHERE household_id = $1 ORDER BY draft_id, position, id', [id]);
-    const schedules = await client.query<ScheduleRow>('SELECT * FROM schedules WHERE household_id = $1 ORDER BY position, id', [id]);
-    const entries = await client.query<EntryRow>('SELECT * FROM entries WHERE household_id = $1 ORDER BY position, id', [id]);
-    const investments = await client.query<{ month: string; amount_cents: string | null; dividends_cents: string | null }>('SELECT month, amount_cents, dividends_cents FROM investments WHERE household_id = $1', [id]);
-    const receipts = await client.query<{ month: string; received_on: Date }>('SELECT month, received_on FROM salary_receipts WHERE household_id = $1', [id]);
-    const completed = await client.query<{ month: string; completed: boolean }>('SELECT month, completed FROM completed_months WHERE household_id = $1', [id]);
-    return [bills, drafts, draftRows, schedules, entries, investments, receipts, completed] as const;
-  })();
+  const { rows } = await client.query<{ kind: string; row: Record<string, any> }>(
+    `SELECT 'household' AS kind, to_jsonb(h) AS row FROM households h WHERE h.id = $1
+     UNION ALL SELECT 'bill', to_jsonb(b) FROM bills b WHERE b.household_id = $1
+     UNION ALL SELECT 'draft', to_jsonb(d) FROM drafts d WHERE d.household_id = $1
+     UNION ALL SELECT 'draft_row', to_jsonb(r) FROM draft_rows r WHERE r.household_id = $1
+     UNION ALL SELECT 'schedule', to_jsonb(s) FROM schedules s WHERE s.household_id = $1
+     UNION ALL SELECT 'entry', to_jsonb(e) FROM entries e WHERE e.household_id = $1
+     UNION ALL SELECT 'investment', to_jsonb(i) FROM investments i WHERE i.household_id = $1
+     UNION ALL SELECT 'receipt', to_jsonb(sr) FROM salary_receipts sr WHERE sr.household_id = $1
+     UNION ALL SELECT 'completed', to_jsonb(c) FROM completed_months c WHERE c.household_id = $1`,
+    [id]);
+  const byKind = new Map<string, Record<string, any>[]>();
+  for (const { kind, row } of rows) {
+    const list = byKind.get(kind) ?? [];
+    list.push(row);
+    byKind.set(kind, list);
+  }
+  const household = byKind.get('household')?.[0] as HouseholdRow | undefined;
+  if (!household) throw new Error('找不到帳本。');
+  const byPosition = (a: Record<string, any>, b: Record<string, any>) =>
+    (a.position - b.position) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const bills = ((byKind.get('bill') ?? []).sort(byPosition) as unknown) as BillRow[];
+  const drafts = ((byKind.get('draft') ?? []).sort(byPosition) as unknown) as DraftRow[];
+  const draftRows = ((byKind.get('draft_row') ?? []).sort((a, b) =>
+    (a.draft_id < b.draft_id ? -1 : a.draft_id > b.draft_id ? 1 : 0) || byPosition(a, b)) as unknown) as DraftRowRow[];
+  const schedules = ((byKind.get('schedule') ?? []).sort(byPosition) as unknown) as ScheduleRow[];
+  const entries = ((byKind.get('entry') ?? []).sort(byPosition) as unknown) as EntryRow[];
+  const investments = byKind.get('investment') ?? [];
+  const receipts = byKind.get('receipt') ?? [];
+  const completed = byKind.get('completed') ?? [];
   const rowsByDraft = new Map<string, Entry[]>();
-  for (const row of draftRows.rows) {
+  for (const row of draftRows) {
     const list = rowsByDraft.get(row.draft_id) ?? [];
     list.push({ id: row.id, date: toDateString(row.row_date) ?? '', label: row.label, amount: fromCentsRequired(row.amount_cents), kind: row.kind as Entry['kind'] });
     rowsByDraft.set(row.draft_id, list);
   }
   const data: Snapshot = {
-    month: household.rows[0].current_month,
-    salary: fromCentsRequired(household.rows[0].salary_cents),
-    synced: household.rows[0].synced,
-    drafts: drafts.rows.map(row => toDraft(row, rowsByDraft.get(row.id) ?? [])),
-    bills: bills.rows.map(toBill),
-    entries: entries.rows.map(row => ({ id: row.id, date: toDateString(row.entry_date) ?? '', label: row.label, amount: fromCentsRequired(row.amount_cents), kind: row.kind as Entry['kind'] })),
-    schedules: schedules.rows.map(row => ({
+    month: household.current_month,
+    salary: fromCentsRequired(household.salary_cents),
+    synced: household.synced,
+    drafts: drafts.map(row => toDraft(row, rowsByDraft.get(row.id) ?? [])),
+    bills: bills.map(toBill),
+    entries: entries.map(row => ({ id: row.id, date: toDateString(row.entry_date) ?? '', label: row.label, amount: fromCentsRequired(row.amount_cents), kind: row.kind as Entry['kind'] })),
+    schedules: schedules.map(row => ({
       id: row.id, title: row.title, source: row.source as Schedule['source'],
       startMonth: row.start_month, ...(row.end_month ? { endMonth: row.end_month } : {}),
       interval: row.interval as Schedule['interval'], dueDay: row.due_day,
       autoDebit: row.auto_debit, coveredByCard: row.covered_by_card,
     })),
   };
-  if (investments.rows.length) {
-    data.investments = Object.fromEntries(investments.rows.map(row => [row.month, { amount: fromCents(row.amount_cents), dividends: fromCents(row.dividends_cents) }]));
+  if (investments.length) {
+    data.investments = Object.fromEntries(investments.map(row => [row.month, { amount: fromCents(row.amount_cents), dividends: fromCents(row.dividends_cents) }]));
   }
-  if (receipts.rows.length) {
-    data.salaryReceipts = Object.fromEntries(receipts.rows.map(row => [row.month, toDateString(row.received_on) ?? '']));
+  if (receipts.length) {
+    data.salaryReceipts = Object.fromEntries(receipts.map(row => [row.month, toDateString(row.received_on) ?? '']));
   }
-  if (completed.rows.length) {
-    data.completedMonths = Object.fromEntries(completed.rows.map(row => [row.month, row.completed]));
+  if (completed.length) {
+    data.completedMonths = Object.fromEntries(completed.map(row => [row.month, row.completed]));
   }
   return data;
 }
 
 /**
- * Persist a whole Snapshot back to the normalized tables. Rows are upserted
- * by id (child versions only bump when content actually changes); rows no
- * longer in the snapshot are deleted. Callers run this inside the same
- * transaction that holds the household row lock, so a failed apply rolls
- * everything back — exactly like the old whole-document rewrite.
+ * Persist a whole Snapshot back to the normalized tables — but only the
+ * difference. The caller passes the snapshot that was loaded before apply()
+ * (`before`) and the result of apply() (`after`); rows are compared in
+ * memory, so an action only writes the rows it actually added, changed or
+ * removed. Unchanged rows are not touched at all (their version does not
+ * bump), and a typical action costs ~12 statements instead of ~35: the
+ * household update, one batched multi-row upsert per changed table, one
+ * delete per table that lost rows, plus the event row. That keeps each
+ * action fast enough that concurrent writers still fit inside the pool's
+ * 10s connection timeout even on a slow link — the old whole-document
+ * rewrite was one UPDATE, so the normalized version must not turn every
+ * small edit into dozens of round trips.
+ * Callers run this inside the same transaction that holds the household
+ * row lock, so a failed apply rolls everything back.
  */
-async function saveSnapshot(client: PoolClient, id: string, data: Snapshot, version: number, actor?: string) {
+function diffRows<T>(before: T[], after: T[], key: (item: T) => string, row: (item: T, index: number) => unknown[]) {
+  const beforeJson = new Map(before.map((item, index) => [key(item), JSON.stringify(row(item, index))]));
+  const upsertRows: unknown[][] = [];
+  const afterKeys = new Set<string>();
+  after.forEach((item, index) => {
+    const k = key(item);
+    afterKeys.add(k);
+    const r = row(item, index);
+    if (beforeJson.get(k) !== JSON.stringify(r)) upsertRows.push(r);
+  });
+  return { upsertRows, removedKeys: [...beforeJson.keys()].filter(k => !afterKeys.has(k)) };
+}
+
+async function upsertMany(client: PoolClient, table: string, columns: string[], rows: unknown[][], conflict: string, setCols: string[]) {
+  if (!rows.length) return;
+  const width = columns.length;
+  const tuples = rows.map((_, r) =>
+    `(${Array.from({ length: width }, (_, c) => `$${r * width + c + 1}`).join(', ')})`).join(', ');
+  await client.query(
+    `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${tuples}
+     ON CONFLICT (${conflict}) DO UPDATE SET ${setCols.map(c => `${c} = EXCLUDED.${c}`).join(', ')},
+       version = ${table}.version + 1, updated_at = now()`,
+    rows.flat());
+}
+
+async function deleteRows(client: PoolClient, table: string, householdId: string, keys: string[], keyCol = 'id') {
+  if (!keys.length) return;
+  await client.query(`DELETE FROM ${table} WHERE household_id = $1 AND ${keyCol} = ANY($2)`, [householdId, keys]);
+}
+
+async function saveSnapshot(client: PoolClient, id: string, before: Snapshot, data: Snapshot, version: number, actor?: string) {
   await client.query(
     'UPDATE households SET current_month = $2, salary_cents = $3, synced = $4, version = $5, updated_at = now(), updated_by = $6 WHERE id = $1',
     [id, data.month, toCents(data.salary), data.synced, version, actor ?? null]);
   // Schedules first: bills and drafts reference them.
-  for (const [index, item] of (data.schedules ?? []).entries()) {
-    await client.query(
-      `INSERT INTO schedules (id, household_id, title, source, start_month, end_month, interval, due_day, auto_debit, covered_by_card, position)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, source = EXCLUDED.source,
-         start_month = EXCLUDED.start_month, end_month = EXCLUDED.end_month, interval = EXCLUDED.interval,
-         due_day = EXCLUDED.due_day, auto_debit = EXCLUDED.auto_debit, covered_by_card = EXCLUDED.covered_by_card,
-         position = EXCLUDED.position, version = schedules.version + 1, updated_at = now()
-       WHERE schedules.title IS DISTINCT FROM EXCLUDED.title
-          OR schedules.source IS DISTINCT FROM EXCLUDED.source
-          OR schedules.start_month IS DISTINCT FROM EXCLUDED.start_month
-          OR schedules.end_month IS DISTINCT FROM EXCLUDED.end_month
-          OR schedules.interval IS DISTINCT FROM EXCLUDED.interval
-          OR schedules.due_day IS DISTINCT FROM EXCLUDED.due_day
-          OR schedules.auto_debit IS DISTINCT FROM EXCLUDED.auto_debit
-          OR schedules.covered_by_card IS DISTINCT FROM EXCLUDED.covered_by_card
-          OR schedules.position IS DISTINCT FROM EXCLUDED.position`,
-      [item.id, id, item.title, item.source, item.startMonth, item.endMonth ?? null, item.interval, item.dueDay, item.autoDebit, item.coveredByCard, index]);
-  }
-  await client.query('DELETE FROM schedules WHERE household_id = $1 AND NOT (id = ANY($2))',
-    [id, (data.schedules ?? []).map(item => item.id)]);
-  const upsertBill = async (table: 'bills' | 'drafts', item: Bill | Draft, index: number, extraCols: string[], extraParams: unknown[]) => {
+  const scheduleRow = (item: Schedule, index: number) => [item.id, id, item.title, item.source, item.startMonth, item.endMonth ?? null, item.interval, item.dueDay, item.autoDebit, item.coveredByCard, index];
+  const schedules = diffRows(before.schedules ?? [], data.schedules ?? [], item => item.id, scheduleRow);
+  await upsertMany(client, 'schedules',
+    ['id', 'household_id', 'title', 'source', 'start_month', 'end_month', 'interval', 'due_day', 'auto_debit', 'covered_by_card', 'position'],
+    schedules.upsertRows, 'id',
+    ['title', 'source', 'start_month', 'end_month', 'interval', 'due_day', 'auto_debit', 'covered_by_card', 'position']);
+  await deleteRows(client, 'schedules', id, schedules.removedKeys);
+  const billRow = (item: Bill | Draft, index: number, extra: unknown[]) => {
     const original = item.original;
-    const extraColsSql = extraCols.map(name => `, ${name}`).join('');
-    const extraValsSql = extraCols.map((_, i) => `, $${19 + i}`).join('');
-    const extraSetSql = extraCols.map(name => `, ${name} = EXCLUDED.${name}`).join('');
-    const extraWhereSql = extraCols.map(name => `OR ${table}.${name} IS DISTINCT FROM EXCLUDED.${name}`).join('\n          ');
-    await client.query(
-      `INSERT INTO ${table} (id, household_id, title, month, due, amount_cents, source, manual, amount_unfilled,
-         covered_by_card, auto_debit, schedule_id, attachment_id,
-         original_title, original_month, original_due, original_amount_cents, position${extraColsSql})
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18${extraValsSql})
-       ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, month = EXCLUDED.month, due = EXCLUDED.due,
-         amount_cents = EXCLUDED.amount_cents, source = EXCLUDED.source, manual = EXCLUDED.manual,
-         amount_unfilled = EXCLUDED.amount_unfilled, covered_by_card = EXCLUDED.covered_by_card,
-         auto_debit = EXCLUDED.auto_debit, schedule_id = EXCLUDED.schedule_id, attachment_id = EXCLUDED.attachment_id,
-         original_title = EXCLUDED.original_title, original_month = EXCLUDED.original_month,
-         original_due = EXCLUDED.original_due, original_amount_cents = EXCLUDED.original_amount_cents,
-         position = EXCLUDED.position${extraSetSql},
-         version = ${table}.version + 1, updated_at = now()
-       WHERE ${table}.title IS DISTINCT FROM EXCLUDED.title
-          OR ${table}.month IS DISTINCT FROM EXCLUDED.month
-          OR ${table}.due IS DISTINCT FROM EXCLUDED.due
-          OR ${table}.amount_cents IS DISTINCT FROM EXCLUDED.amount_cents
-          OR ${table}.source IS DISTINCT FROM EXCLUDED.source
-          OR ${table}.manual IS DISTINCT FROM EXCLUDED.manual
-          OR ${table}.amount_unfilled IS DISTINCT FROM EXCLUDED.amount_unfilled
-          OR ${table}.covered_by_card IS DISTINCT FROM EXCLUDED.covered_by_card
-          OR ${table}.auto_debit IS DISTINCT FROM EXCLUDED.auto_debit
-          OR ${table}.schedule_id IS DISTINCT FROM EXCLUDED.schedule_id
-          OR ${table}.attachment_id IS DISTINCT FROM EXCLUDED.attachment_id
-          OR ${table}.original_title IS DISTINCT FROM EXCLUDED.original_title
-          OR ${table}.original_month IS DISTINCT FROM EXCLUDED.original_month
-          OR ${table}.original_due IS DISTINCT FROM EXCLUDED.original_due
-          OR ${table}.original_amount_cents IS DISTINCT FROM EXCLUDED.original_amount_cents
-          OR ${table}.position IS DISTINCT FROM EXCLUDED.position
-          ${extraWhereSql}`,
-      [item.id, id, item.title, item.month, item.due || null, toCents(item.amount), item.source,
-        item.manual === true, item.amountUnfilled === true, item.coveredByCard === true, item.autoDebit === true,
-        item.scheduleId ?? null, item.attachmentId ?? null,
-        original?.title ?? null, original?.month ?? null, original?.due || null,
-        original ? toCents(original.amount) : null, index, ...extraParams]);
+    return [item.id, id, item.title, item.month, item.due || null, toCents(item.amount), item.source,
+      item.manual === true, item.amountUnfilled === true, item.coveredByCard === true, item.autoDebit === true,
+      item.scheduleId ?? null, item.attachmentId ?? null,
+      original?.title ?? null, original?.month ?? null, original?.due || null,
+      original ? toCents(original.amount) : null, index, ...extra];
   };
-  for (const [index, bill] of data.bills.entries()) {
-    await upsertBill('bills', bill, index, ['paid_on', 'voided_on'], [bill.paidOn ?? null, bill.voidedOn ?? null]);
-  }
-  await client.query('DELETE FROM bills WHERE household_id = $1 AND NOT (id = ANY($2))',
-    [id, data.bills.map(item => item.id)]);
-  for (const [index, draft] of data.drafts.entries()) {
-    await upsertBill('drafts', draft, index, [], []);
-    const rows = draft.rows ?? [];
-    for (const [rowIndex, row] of rows.entries()) {
-      await client.query(
-        `INSERT INTO draft_rows (id, household_id, draft_id, row_date, label, amount_cents, kind, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (id) DO UPDATE SET draft_id = EXCLUDED.draft_id, row_date = EXCLUDED.row_date,
-           label = EXCLUDED.label, amount_cents = EXCLUDED.amount_cents, kind = EXCLUDED.kind,
-           position = EXCLUDED.position, version = draft_rows.version + 1, updated_at = now()
-         WHERE draft_rows.draft_id IS DISTINCT FROM EXCLUDED.draft_id
-            OR draft_rows.row_date IS DISTINCT FROM EXCLUDED.row_date
-            OR draft_rows.label IS DISTINCT FROM EXCLUDED.label
-            OR draft_rows.amount_cents IS DISTINCT FROM EXCLUDED.amount_cents
-            OR draft_rows.kind IS DISTINCT FROM EXCLUDED.kind
-            OR draft_rows.position IS DISTINCT FROM EXCLUDED.position`,
-        [row.id, id, draft.id, row.date, row.label, toCents(row.amount), row.kind, rowIndex]);
-    }
-    await client.query('DELETE FROM draft_rows WHERE draft_id = $1 AND NOT (id = ANY($2))',
-      [draft.id, rows.map(row => row.id)]);
-  }
-  await client.query('DELETE FROM drafts WHERE household_id = $1 AND NOT (id = ANY($2))',
-    [id, data.drafts.map(item => item.id)]);
-  // Drafts deleted above cascade to their rows; also clear rows of drafts that are gone.
-  await client.query('DELETE FROM draft_rows WHERE household_id = $1 AND draft_id NOT IN (SELECT id FROM drafts WHERE household_id = $1)', [id]);
-  for (const [index, entry] of data.entries.entries()) {
-    await client.query(
-      `INSERT INTO entries (id, household_id, entry_date, label, amount_cents, kind, position)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (id) DO UPDATE SET entry_date = EXCLUDED.entry_date, label = EXCLUDED.label,
-         amount_cents = EXCLUDED.amount_cents, kind = EXCLUDED.kind, position = EXCLUDED.position,
-         version = entries.version + 1, updated_at = now()
-       WHERE entries.entry_date IS DISTINCT FROM EXCLUDED.entry_date
-          OR entries.label IS DISTINCT FROM EXCLUDED.label
-          OR entries.amount_cents IS DISTINCT FROM EXCLUDED.amount_cents
-          OR entries.kind IS DISTINCT FROM EXCLUDED.kind
-          OR entries.position IS DISTINCT FROM EXCLUDED.position`,
-      [entry.id, id, entry.date, entry.label, toCents(entry.amount), entry.kind, index]);
-  }
-  await client.query('DELETE FROM entries WHERE household_id = $1 AND NOT (id = ANY($2))',
-    [id, data.entries.map(item => item.id)]);
-  const upsertMonthMap = async (table: 'investments' | 'salary_receipts' | 'completed_months', month: string, params: unknown[], setSql: string, whereSql: string) => {
-    await client.query(
-      `INSERT INTO ${table} (household_id, month, ${table === 'investments' ? 'amount_cents, dividends_cents' : table === 'salary_receipts' ? 'received_on' : 'completed'})
-       VALUES ($1, $2, ${params.map((_, i) => `$${3 + i}`).join(', ')})
-       ON CONFLICT (household_id, month) DO UPDATE SET ${setSql},
-         version = ${table}.version + 1, updated_at = now()
-       WHERE ${whereSql}`,
-      [id, month, ...params]);
+  const billCols = ['id', 'household_id', 'title', 'month', 'due', 'amount_cents', 'source', 'manual', 'amount_unfilled',
+    'covered_by_card', 'auto_debit', 'schedule_id', 'attachment_id',
+    'original_title', 'original_month', 'original_due', 'original_amount_cents', 'position'];
+  const billSet = ['title', 'month', 'due', 'amount_cents', 'source', 'manual', 'amount_unfilled', 'covered_by_card',
+    'auto_debit', 'schedule_id', 'attachment_id', 'original_title', 'original_month', 'original_due',
+    'original_amount_cents', 'position'];
+  const bills = diffRows(before.bills, data.bills, item => item.id,
+    (item, index) => billRow(item, index, [item.paidOn ?? null, item.voidedOn ?? null]));
+  await upsertMany(client, 'bills', [...billCols, 'paid_on', 'voided_on'], bills.upsertRows, 'id', [...billSet, 'paid_on', 'voided_on']);
+  await deleteRows(client, 'bills', id, bills.removedKeys);
+  const drafts = diffRows(before.drafts, data.drafts, item => item.id, (item, index) => billRow(item, index, []));
+  await upsertMany(client, 'drafts', billCols, drafts.upsertRows, 'id', billSet);
+  await deleteRows(client, 'drafts', id, drafts.removedKeys);
+  // Draft rows are diffed across all drafts; rows of a deleted draft are
+  // already gone via CASCADE, so their delete is a harmless no-op.
+  const beforeRows = (before.drafts ?? []).flatMap(draft => (draft.rows ?? []).map(row => ({ draft, row })));
+  const afterRows = (data.drafts ?? []).flatMap(draft => (draft.rows ?? []).map(row => ({ draft, row })));
+  const draftRowValues = ({ draft, row }: { draft: Draft; row: Entry }, index: number) =>
+    [row.id, id, draft.id, row.date, row.label, toCents(row.amount), row.kind, index];
+  const rowsDiff = diffRows(beforeRows, afterRows, ({ row }) => row.id, draftRowValues);
+  await upsertMany(client, 'draft_rows',
+    ['id', 'household_id', 'draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position'],
+    rowsDiff.upsertRows, 'id', ['draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position']);
+  await deleteRows(client, 'draft_rows', id, rowsDiff.removedKeys);
+  const entries = diffRows(before.entries, data.entries, item => item.id,
+    (item, index) => [item.id, id, item.date, item.label, toCents(item.amount), item.kind, index]);
+  await upsertMany(client, 'entries',
+    ['id', 'household_id', 'entry_date', 'label', 'amount_cents', 'kind', 'position'],
+    entries.upsertRows, 'id', ['entry_date', 'label', 'amount_cents', 'kind', 'position']);
+  await deleteRows(client, 'entries', id, entries.removedKeys);
+  const monthDiff = <T>(beforeMap: Record<string, T> | undefined, afterMap: Record<string, T> | undefined, row: (month: string, value: T) => unknown[]) => {
+    const beforeEntries = Object.entries(beforeMap ?? {});
+    const afterEntries = Object.entries(afterMap ?? {});
+    return diffRows(beforeEntries, afterEntries, ([month]) => month, ([month, value]) => row(month, value));
   };
-  for (const [month, value] of Object.entries(data.investments ?? {})) {
-    await upsertMonthMap('investments', month, [toCents(value.amount), toCents(value.dividends)],
-      'amount_cents = EXCLUDED.amount_cents, dividends_cents = EXCLUDED.dividends_cents',
-      'investments.amount_cents IS DISTINCT FROM EXCLUDED.amount_cents OR investments.dividends_cents IS DISTINCT FROM EXCLUDED.dividends_cents');
-  }
-  await client.query('DELETE FROM investments WHERE household_id = $1 AND NOT (month = ANY($2))',
-    [id, Object.keys(data.investments ?? {})]);
-  for (const [month, receivedOn] of Object.entries(data.salaryReceipts ?? {})) {
-    await upsertMonthMap('salary_receipts', month, [receivedOn],
-      'received_on = EXCLUDED.received_on',
-      'salary_receipts.received_on IS DISTINCT FROM EXCLUDED.received_on');
-  }
-  await client.query('DELETE FROM salary_receipts WHERE household_id = $1 AND NOT (month = ANY($2))',
-    [id, Object.keys(data.salaryReceipts ?? {})]);
-  for (const [month, completed] of Object.entries(data.completedMonths ?? {})) {
-    await upsertMonthMap('completed_months', month, [completed],
-      'completed = EXCLUDED.completed',
-      'completed_months.completed IS DISTINCT FROM EXCLUDED.completed');
-  }
-  await client.query('DELETE FROM completed_months WHERE household_id = $1 AND NOT (month = ANY($2))',
-    [id, Object.keys(data.completedMonths ?? {})]);
+  const investments = monthDiff(before.investments, data.investments,
+    (month, value) => [id, month, toCents(value.amount), toCents(value.dividends)]);
+  await upsertMany(client, 'investments', ['household_id', 'month', 'amount_cents', 'dividends_cents'],
+    investments.upsertRows, 'household_id, month', ['amount_cents', 'dividends_cents']);
+  await deleteRows(client, 'investments', id, investments.removedKeys, 'month');
+  const receipts = monthDiff(before.salaryReceipts, data.salaryReceipts,
+    (month, receivedOn) => [id, month, receivedOn]);
+  await upsertMany(client, 'salary_receipts', ['household_id', 'month', 'received_on'],
+    receipts.upsertRows, 'household_id, month', ['received_on']);
+  await deleteRows(client, 'salary_receipts', id, receipts.removedKeys, 'month');
+  const completed = monthDiff(before.completedMonths, data.completedMonths,
+    (month, value) => [id, month, value]);
+  await upsertMany(client, 'completed_months', ['household_id', 'month', 'completed'],
+    completed.upsertRows, 'household_id, month', ['completed']);
+  await deleteRows(client, 'completed_months', id, completed.removedKeys, 'month');
 }
 
 const globalForDb = globalThis as unknown as { ledgerPool?: Pool; ledgerSchema?: Promise<void> };
@@ -388,9 +378,14 @@ export async function runAction(input: Record<string, unknown>, actor?: string) 
     if (input.action === 'paper' && typeof input.attachmentId === 'string' && /^[a-f0-9-]{36}$/.test(input.attachmentId)) {
       known = (await client.query('SELECT 1 FROM attachments WHERE id = $1 AND ledger_id = $2', [input.attachmentId, id])).rowCount === 1;
     }
-    const data = apply(withConfiguredSalary(await loadSnapshot(client, id)), input, { attachmentExists: () => known });
+    const stored = await loadSnapshot(client, id);
+    // Deep-copy before apply(): apply() mutates the snapshot in place
+    // (drafts.push, bills.push, ...), and withConfiguredSalary is only a
+    // shallow copy, so without this the diff in saveSnapshot would compare
+    // the mutated snapshot against itself and write nothing.
+    const data = apply(withConfiguredSalary(JSON.parse(JSON.stringify(stored)) as Snapshot), input, { attachmentExists: () => known });
     const version = rows[0].version + 1;
-    await saveSnapshot(client, id, data, version, actor);
+    await saveSnapshot(client, id, stored, data, version, actor);
     await client.query('INSERT INTO ledger_events (ledger_id, action, actor, version) VALUES ($1, $2, $3, $4)', [id, String(input.action), actor ?? null, version]);
     await client.query('COMMIT');
     return present(data);

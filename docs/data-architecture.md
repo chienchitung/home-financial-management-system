@@ -103,9 +103,10 @@ ledgers             保留不動：舊 JSONB 文件整列凍結當備份，新�
   整包套用、版本＋1、寫 `ledger_events`、提交；驗證失敗整筆回滾。
   `households.version` 的語意與舊 `ledgers.version` 完全相同（每次成功修改＋1），
   遷移時直接沿用舊版本號（線上目前為 2）。
-- 每列另有 `version` / `updated_at`：子表列以 upsert 寫回時，
-  只有內容真的改變才 `version + 1`（`ON CONFLICT … WHERE … IS DISTINCT FROM`），
-  內容不變的列不動，避免每次寫入都洗掉全部時間戳記。
+- 每列另有 `version` / `updated_at`：`saveSnapshot` 先在記憶體比對寫入前後的
+  快照，只對新增／內容真的改變的列做 upsert（多列一批寫入），該列才
+  `version + 1`；內容不變的列完全不動，避免每次寫入都洗掉全部時間戳記。
+  只刪除真的被移除的列（`DELETE … WHERE id = ANY($2)`）。
 
 ## 4. 讀寫路徑（repository 實作策略）
 
@@ -113,17 +114,25 @@ ledgers             保留不動：舊 JSONB 文件整列凍結當備份，新�
 （`loadLedger` / `runAction` / `storeAttachment` / `loadAttachment` /
 `storageMode` / `emptyLedger` / `errorResponse`）。
 
-- **讀**：`loadLedger()` 從各表讀出後組回一個 `Snapshot`（分→元換算），
-  再走原本的 `withConfiguredSalary` → `present()`。UI 拿到的物件形狀與以前一模一樣。
+- **讀**：`loadLedger()` 以一次 `UNION ALL` 查詢（每表 `to_jsonb` 一列）讀出
+  全部資料，在記憶體依 kind 分組、依 `position` 排序後組回一個 `Snapshot`
+  （分→元換算），再走原本的 `withConfiguredSalary` → `present()`。
+  UI 拿到的物件形狀與以前一模一樣。一次查詢是刻意設計：初版用 8 次循序
+  查詢載入，在慢速連線上讓每次寫入慢到觸發連線池 10 秒逾時
+  （`tests/db.test.cjs` 的 8 並行寫入測試失敗；舊版單次 JSONB 查詢則通過）。
+  金額經 JSON 回傳為數字、日期為 ISO 字串，轉換函式兩種形式都接受。
 - **寫**：`runAction()` 在交易內鎖定戶列 → 從各表組出 `Snapshot` →
   原本的 `apply()` 在記憶體跑商業規則（完全不動）→
-  把套用後的 `Snapshot` 寫回各表（依 `id` upsert，不在新快照內的列刪除；
-  月份對照表依 `month` upsert／刪除）→ `households.version + 1` →
-  `ledger_events` 記一筆 → 提交。
-- **為什麼是整包寫回而不是逐欄 diff**：舊設計每次寫入也是整包 JSONB 重寫，
-  整包寫回與舊語意完全一致，且 `apply()` 是唯一的規則來源，
-  不會有「SQL 改的跟記憶體改的不一致」的問題。交易＋列鎖保證併發安全
-  （`tests/db.test.cjs` 的 8 並行寫入測試仍須通過）。
+  只把「改變的部分」寫回各表（見 §3.4 的 diff 寫回）→
+  `households.version + 1` → `ledger_events` 記一筆 → 提交。
+  `apply()` 是原地修改（`drafts.push` 等），且 `withConfiguredSalary`
+  只是淺拷貝，所以寫入前必須對載入的快照做深拷貝當 diff 基準，
+  否則 diff 會拿被改過的快照跟自己比、什麼都寫不回去。
+- **為什麼是整包語意、diff 寫回**：舊設計每次寫入也是整包 JSONB 重寫，
+  整包套用（`apply()`）與舊語意完全一致，且 `apply()` 是唯一的規則來源，
+  不會有「SQL 改的跟記憶體改的不一致」的問題；diff 只影響「寫回時發幾條
+  SQL」，不影響寫入內容。交易＋列鎖保證併發安全
+  （`tests/db.test.cjs` 的 8 並行寫入測試須通過）。
 - **檔案模式**：`lib/store.ts` 的本機 JSON 模式完全不動。
 
 ## 5. 遷移計畫
