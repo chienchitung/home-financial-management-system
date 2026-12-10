@@ -5,6 +5,7 @@ import { paperSamples, type Bill, type Draft, type Ledger } from '../lib/model';
 import { checklist, money, shiftMonth, summarize, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
 import { MonthlyTrend } from './report-charts';
+import { CashflowOverview } from './cashflow-overview';
 import { FormSafety, TrackedForm, useFormSafety } from './form-safety';
 import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
 import { BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './bill-manager';
@@ -143,30 +144,30 @@ function LedgerApp() {
       {storage.mode==='postgres'?<><b>雲端帳本</b><p>資料儲存在雲端資料庫，登入的家人共用同一本帳本。</p></>:<><b>本機示範</b><p>假資料儲存在此電腦，尚未連接雲端。</p></>}
       {storage.canReset&&<button className="text-button" disabled={busy||!data} onClick={()=>guard(async()=>{if(window.confirm('要清除示範操作並重設嗎？'))if(await send('reset',{},'已恢復示範資料。')){setReview(undefined);setPhoto(undefined);setTab('總覽');}})}>重設示範資料</button>}</div>
   </aside><main>
-    <header><h1>{tab==='總覽'?'收支總覽':tab}</h1><span className="badge demo-badge">{storage.mode==="postgres"?"雲端同步":"本機 Demo"}</span></header>
+    <header><h1>{tab==='總覽'?'收支概況':tab}</h1><span className="badge demo-badge">{storage.mode==="postgres"?"雲端同步":"本機 Demo"}</span></header>
     {message&&<div className={'notice floating-notice '+(error?'error':'')}><span role={error?'alert':'status'}>{message}</span><button aria-label="關閉提示" onClick={()=>setMessage('')}>×</button></div>}
     {!data&&!message&&<p role="status">載入中…</p>}
     {!data&&error&&message&&<div className="panel load-error" role="alert"><p>{message}</p><button className="primary" onClick={()=>window.location.reload()}>重新載入</button></div>}
     {data&&report&&<>
-      <div className="month-nav" role="group" aria-label="切換月份">
+      {tab!=='總覽'&&<div className="month-nav" role="group" aria-label="切換月份">
         <button type="button" aria-label="上個月" disabled={busy} onClick={()=>changeMonth(shiftMonth(month,-1))}>‹</button>
         <label className="month-picker"><Icon name="calendar"/><span aria-hidden="true">{month.slice(0,4)} 年 {monthLabel(month)}</span>
           <input aria-label="查看月份" type="month" value={month} min="2000-01" max="2099-12" disabled={busy} onClick={event=>{try{event.currentTarget.showPicker?.();}catch{}}} onChange={event=>changeMonth(event.target.value)}/></label>
         <button type="button" aria-label="下個月" disabled={busy} onClick={()=>changeMonth(shiftMonth(month,1))}>›</button>
         {today&&month!==today.slice(0,7)&&<button type="button" className="text-button" disabled={busy} onClick={()=>changeMonth(today.slice(0,7))}>回到本月</button>}
-      </div>
-      {tab==='總覽'&&startCard}
-      {tab==='總覽'&&progress}
-      {tab==='總覽'&&<section className="stats" aria-label="每月收支">{[
+      </div>}
+      {tab==='帳單'&&startCard}
+      {tab==='帳單'&&progress}
+      {tab==='帳單'&&<section className="stats" aria-label="每月收支">{[
         {label:report.salaryReceived&&report.dividends!==null?'實際收入':'收入',value:money(report.income),detail:[report.salaryReceived?'薪資已入帳':'薪資為預估',report.dividends===null?'股息待填寫':''].filter(Boolean).join('，'),icon:'income' as const},
         {label:'帳單支出',value:report.hasBills||report.billsComplete?money(report.expenses):'資料未齊',detail:report.billsComplete?'帳單已收齊':'帳單尚未收齊',icon:'expense' as const},
         {label:'股票投入',value:report.investment===null?'待填寫':money(report.investment),detail:'本月新撥入投資',icon:'report' as const},
         {label:'本月預計剩餘',value:report.balance===null?'資料未齊':money(report.balance),detail:report.balance===null?'帳單收齊、投入與股息填寫後顯示':balanceDelta===null?'收入－帳單－投入（非銀行餘額）':balanceDelta===0?'與上個月相同':balanceDelta>0?'比上個月多 '+money(balanceDelta):'比上個月少 '+money(-balanceDelta),icon:'balance' as const},
       ].map(item=><article className={'metric '+item.icon} key={item.label}><div className="metric-title"><p>{item.label}</p><span className="icon-tile"><Icon name={item.icon}/></span></div><strong>{item.value}</strong><small>{item.detail}</small></article>)}</section>}
       {tab==='總覽'&&<>
-        <section className="panel" aria-label="未繳帳單"><div className="section-title"><h2>未繳帳單 <span className="count">{unpaid.length}</span></h2>{unpaid.length>0&&<small>合計 {money(unpaid.reduce((sum,bill)=>sum+bill.amount,0))} · 最近期限 {unpaid[0].due}</small>}</div>
+        <CashflowOverview/>
+        <section className="panel" aria-label="未繳帳單"><div className="section-title"><h2>未繳帳單 <span className="count">{unpaid.length}</span></h2>{unpaid.length>0&&<small><span className="nowrap">合計 {money(unpaid.reduce((sum,bill)=>sum+bill.amount,0))}</span> · <span className="nowrap">最近期限 {unpaid[0].due}</span></small>}</div>
           {!unpaid.length&&<p className="empty-state">目前沒有待繳帳單。</p>}<BillList bills={unpaid} busy={busy} send={send} edit={editBill} showMonth/></section>
-        {monthlyTrend}
       </>}
       {tab==='帳單'&&<>
         {settingsOpen&&<ScheduleSettings data={data} month={month} busy={busy} send={send} close={()=>setSettingsOpen(false)} next={()=>{setSettingsOpen(false);setDestination({id:'month-checklist'});}}/>}
@@ -207,6 +208,7 @@ function LedgerApp() {
         </section>
         {otherDrafts.length>0&&<section id="pending-bills" className="panel" aria-label="其他待處理"><h2 tabIndex={-1}>其他月份待處理 <span className="count">{otherDrafts.length}</span></h2>
           {otherDrafts.map(draft=><DraftRow key={draft.id} draft={draft} busy={busy} showMonth open={()=>openDraft(draft)}/>)}</section>}
+        {monthlyTrend}
         <details className="panel"><summary>已移除清單（{data.bills.filter(b=>b.voidedOn).length}）</summary><BillList bills={data.bills.filter(b=>b.voidedOn)} busy={busy} send={send} edit={editBill} showMonth/></details>
       </>}
       {tab==='收入與投資'&&<section id="investment-form" className="panel income-form" aria-label="本月收入與投資">

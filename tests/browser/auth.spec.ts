@@ -39,8 +39,8 @@ test('signed-out visitors are sent to the Google sign-in page and APIs refuse th
 test('allow-listed session opens the ledger and can sign out', async ({ page, context }) => {
   await context.addCookies([cookie(session('owner@example.com'))]);
   await page.goto(AUTH_BASE + '/');
-  await expect(page.getByRole('heading', { name: '收支總覽', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: '每月收支' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '收支概況', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '平均每月收支' })).toBeVisible();
   await page.goto(AUTH_BASE + '/login');
   await expect(page).toHaveURL(AUTH_BASE + '/');
   await page.getByRole('button', { name: '登出' }).click();

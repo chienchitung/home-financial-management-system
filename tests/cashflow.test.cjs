@@ -1,0 +1,36 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'cashflow-unit-'));
+execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/cashflow.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
+const {summarizeCashflow,demoCashflow,monthIncome}=require(path.join(temporary,'cashflow.js'));
+test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
+const row=(month,fields={})=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:30000,oneoffSpend:0,invested:0,complete:true,...fields});
+
+test('averages use complete months only and keep one-off spending apart',()=>{
+  const data={available:true,months:[row('2026-01',{complete:false,dailySpend:5000}),row('2026-02',{salary:120000,dailySpend:40000}),row('2026-03',{dailySpend:20000,oneoffSpend:90000,investIncome:3000}),row('2026-04',{complete:false})],
+    oneoff:[{month:'2026-03',label:'家具家電',amount:90000},{month:'2026-04',label:'旅遊',amount:5000}]};
+  const summary=summarizeCashflow(data);
+  assert.equal(summary.from,'2026-02');assert.equal(summary.through,'2026-03');
+  assert.deepEqual(summary.income,{average:91500,min:63000,max:120000});
+  assert.deepEqual(summary.daily,{average:30000,min:20000,max:40000});
+  assert.deepEqual(summary.surplus,{average:61500,min:43000,max:80000});
+  assert.equal(summary.oneoffTotal,90000);
+  assert.deepEqual(summary.oneoffGroups,[{label:'家具家電',amount:90000}]);
+});
+
+test('no complete month gives no summary; limit keeps the latest months',()=>{
+  assert.equal(summarizeCashflow({available:true,months:[row('2026-01',{complete:false})],oneoff:[]}),undefined);
+  const months=Array.from({length:15},(_,i)=>row(`2025-${String(i%12+1).padStart(2,'0')}`.replace(/^2025-(\d+)$/,(m,n)=>i<12?m:`2026-${n}`)));
+  const summary=summarizeCashflow({available:true,months,oneoff:[]});
+  assert.equal(summary.months.length,12);assert.equal(summary.through,'2026-03');
+});
+
+test('demo data is fictional, twelve months, latest one incomplete',()=>{
+  const data=demoCashflow('2026-11');
+  assert.equal(data.months.length,12);assert.equal(data.months.at(-1).month,'2026-11');assert.equal(data.months.at(-1).complete,false);
+  assert.ok(data.months.every(m=>monthIncome(m)>0));
+});

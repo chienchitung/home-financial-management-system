@@ -73,7 +73,7 @@ export function BillList({ bills, busy, send, edit, showMonth }: { bills: Bill[]
   const today = taipeiToday();
   return <>{bills.map(bill=>{ const status = billStatus(bill, today); return <div className={'record status-'+status.tone} key={bill.id}>
     <div><button type="button" className="row-link" title="查看或修改" disabled={busy} onClick={()=>edit(bill)}>{bill.title}</button>
-      <small>{[showMonth?bill.month:'', bill.paidOn?'已繳 '+bill.paidOn:'期限 '+bill.due, bill.autoDebit&&!bill.paidOn?'自動扣款':''].filter(Boolean).join(' · ')}</small></div>
+      <small><Parts items={[showMonth?bill.month:'', bill.paidOn?'已繳 '+bill.paidOn:'期限 '+bill.due, bill.autoDebit&&!bill.paidOn?'自動扣款':'']}/></small></div>
     <span className={'badge '+status.tone}>{status.label}</span>
     <strong>{money(bill.amount)}</strong>
     <div className="record-actions">
@@ -113,7 +113,7 @@ export function DraftRow({ draft, busy, open, showMonth }: { draft: Draft; busy:
   const bank = draft.source==='bank';
   return <div className={bank ? 'record' : 'record status-pending'} id={'draft-'+draft.id}>
     <div><button type="button" className="row-link" disabled={busy} onClick={open}>{draft.title || '未命名帳單'}</button>
-      <small>{[showMonth?draft.month:'', bank?'存款對帳單，僅供查閱':draft.due?'期限 '+draft.due:''].filter(Boolean).join(' · ')}</small></div>
+      <small><Parts items={[showMonth?draft.month:'', bank?'存款對帳單，僅供查閱':draft.due?'期限 '+draft.due:'']}/></small></div>
     {!bank&&<span className="badge pending">待核對</span>}
     {!bank&&!draft.amountUnfilled&&draft.amount>0&&<strong>{money(draft.amount)}</strong>}
     <div className="record-actions"><button disabled={busy} onClick={open}>{bank?'查看':'核對'}</button></div>
@@ -146,4 +146,9 @@ export function ScheduleSettings({ data, month, busy, send, next, close }: { dat
     </TrackedForm>
     {saved && <div className="saved-next" role="status"><span>已儲存。下一步填寫本月金額。</span><button onClick={next}>前往加入本月帳單</button></div>}
   </section>;
+}
+
+/** Joins short facts with a middle dot; each fact (e.g. a date) wraps as a whole, never mid-date. */
+function Parts({ items }: { items: (string | false | undefined)[] }) {
+  return <>{items.filter(Boolean).map((item, index) => <span key={index} className="nowrap">{index ? ' · ' : ''}{item}</span>)}</>;
 }

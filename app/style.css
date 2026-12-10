@@ -325,3 +325,67 @@ header h1 { margin: 0; }
   .import-steps li { font-size: clamp(12px, 2.6vw, 14px); }
   .expense-rank li > div:first-child, .detail-link, .account span, .field-hint, .trend-table { font-size: 14px; }
 }
+
+/* Calmer type scale: page titles and figures no larger than they need to be. */
+h1 { font-size: 26px; letter-spacing: -.02em; }
+h2 { font-size: 17px; }
+.stats article strong, .stats .balance strong { font-size: 22px; letter-spacing: -.01em; }
+.nowrap { white-space: nowrap; }
+@media (max-width: 740px) {
+  h1 { font-size: 22px; }
+  h2 { font-size: 16px; }
+  .stats article strong, .stats .balance strong { font-size: 19px; }
+  .section-title h2 { display: flex; align-items: center; gap: 6px; }
+  .steps li > button { margin-left: 36px; }
+}
+
+/* Income and spending overview (收支概況) */
+.overview-scope { margin: -6px 0 16px; color: var(--muted); font-size: 14px; }
+.overview-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.overview-card { background: #fff; border: 1px solid var(--line); border-radius: 15px; padding: 18px 20px; }
+.overview-card .metric-title p { font-weight: 700; }
+.overview-card strong { display: block; font-size: 24px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.overview-card.income strong { color: var(--green); }
+.overview-card.expense strong { color: var(--expense); }
+.overview-card.expense .icon-tile { background: var(--expense-soft); color: #8a3328; }
+.overview-card .range { margin: 4px 0 6px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.overview-card small { font-size: 13px; }
+.overview-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.overview-split .panel { margin: 0 0 16px; }
+.figure { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.group-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.group-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #e8eee9; font-variant-numeric: tabular-nums; }
+.side-fact { margin: 12px 0 0 !important; padding: 10px 12px; border-radius: 9px; background: #f4f7f5; font-size: 14px; }
+.legend { display: flex; gap: 16px; list-style: none; margin: 4px 0 8px; padding: 0; font-size: 13px; color: var(--muted); }
+.legend li::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+.legend .income::before, .bars rect.income { background: #267456; fill: #267456; }
+.legend .daily::before, .bars rect.daily { background: #c0583f; fill: #c0583f; }
+.legend .oneoff::before, .bars rect.oneoff { background: #efb9a6; fill: #efb9a6; }
+.bars-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.bars { display: block; min-width: 100%; height: auto; }
+.bars text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.bars line.grid { stroke: #e4ebe7; stroke-dasharray: 3 4; }
+.bars line.axis { stroke: #b9c8c0; }
+.month-table { margin-top: 14px; }
+.table-scroll { overflow-x: auto; }
+.month-table table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+.month-table th, .month-table td { padding: 7px 10px; text-align: right; border-top: 1px solid #e8eee9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.month-table th:first-child, .month-table thead th:first-child { text-align: left; }
+.month-table thead th { color: var(--muted); font-weight: 650; border-top: 0; }
+@media (max-width: 900px) {
+  .overview-cards { grid-template-columns: 1fr; gap: 10px; }
+  .overview-split { grid-template-columns: 1fr; gap: 0; }
+}
+@media (max-width: 740px) {
+  .overview-card { padding: 14px 15px; }
+  .overview-card strong { font-size: 21px; }
+}
+.overview-card.surplus .icon-tile { background: #e6f1eb; }
+@media (max-width: 740px) {
+  .section-title { flex-wrap: wrap; row-gap: 2px; }
+  .section-title > small { flex-basis: 100%; }
+}
+@media (max-width: 740px) {
+  .steps li > div { flex: 1 1 calc(100% - 44px); }
+  .steps li > button { margin-left: 36px; min-height: 40px; }
+}

@@ -4,7 +4,8 @@ import type { Bill, Draft, Entry, Schedule, Snapshot } from './model';
 import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
 import { apply, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
-import { taipeiToday } from './summary';
+import { shiftMonth, taipeiToday } from './summary';
+import { demoCashflow, type CashflowData } from './cashflow';
 
 /**
  * Storage selection:
@@ -362,6 +363,32 @@ export async function loadLedger() {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally { client.release(); }
+}
+
+/**
+ * Monthly income and spending from imported statements. The views are created
+ * and maintained in the database (their rules hold private account details);
+ * a database without them reports `available: false` instead of failing.
+ */
+export async function loadCashflow(): Promise<CashflowData> {
+  const mode = storageMode();
+  if (mode === 'unavailable') throw new StorageUnavailable();
+  if (mode === 'file') return demoCashflow(shiftMonth(taipeiToday().slice(0, 7), -1));
+  const exists = await pool().query<{ monthly: string | null; oneoff: string | null }>(
+    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff");
+  if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
+  const months = await pool().query(
+    'SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete FROM cashflow_monthly ORDER BY month');
+  const oneoff = exists.rows[0].oneoff
+    ? await pool().query('SELECT month, label, amount FROM cashflow_oneoff ORDER BY month, label')
+    : { rows: [] };
+  return {
+    available: true,
+    months: months.rows.map(row => ({ month: row.month, salary: Number(row.salary), otherIncome: Number(row.other_income),
+      investIncome: Number(row.invest_income), onetimeIncome: Number(row.onetime_income), dailySpend: Number(row.daily_spend),
+      oneoffSpend: Number(row.oneoff_spend), invested: Number(row.invested), complete: row.complete === true })),
+    oneoff: oneoff.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
+  };
 }
 
 export async function runAction(input: Record<string, unknown>, actor?: string) {

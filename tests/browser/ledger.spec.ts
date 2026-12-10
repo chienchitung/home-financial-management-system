@@ -7,7 +7,7 @@ test.beforeEach(async ({ request }) => { const response=await request.post('/api
 test('monthly checklist, editing, payment reversal and recoverable voiding', async ({ page, request }, info) => {
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   const initial=await (await request.get('/api/demo')).json();const month=initial.month;
-  await page.goto('/');await expect(page.getByRole('region',{name:'每月收支'})).toContainText('資料未齊');
+  await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();await expect(page.getByRole('region',{name:'每月收支'})).toContainText('資料未齊');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:/^固定帳單設定/}).click();
   const settings=page.locator('form.settings-form');
@@ -25,7 +25,7 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await page.getByLabel('本月新投入',{exact:true}).fill('10000');
   await page.getByLabel('本月股息',{exact:true}).fill('0');
   await page.getByRole('button',{name:'儲存收入與投資'}).click();
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,481');
   const unpaidRow=page.locator('.record').filter({has:page.getByRole('button',{name:'電信測試'})});
   await expect(unpaidRow).toContainText('自動扣款');
@@ -48,7 +48,7 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await page.getByRole('button',{name:'恢復帳單'}).click();
   const saved=await (await request.get('/api/demo')).json();
   expect(saved.totals[month].expenses).toBe(1619);expect(saved.totals[month].balance).toBeNull();
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:'全年',exact:true}).click();
   await expect(page.getByRole('group',{name:'月份，點選後更新當月收支'}).getByRole('button')).toHaveCount(12);
   await page.getByRole('button',{name:'近半年',exact:true}).click();
@@ -67,13 +67,13 @@ test('blank vs zero, salary receipt, original photo persists and reloads', async
   await expect(page.getByLabel('本月新投入')).toHaveValue('0');await expect(page.getByLabel('本月股息')).toHaveValue('');
   await page.getByLabel('本月新投入').fill('');await page.getByRole('button',{name:'儲存收入與投資'}).click();
   await expect(page.locator('.floating-notice')).toContainText('已儲存');
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await expect(page.getByRole('region',{name:'每月收支'})).toContainText('待填寫');
   await page.getByRole('button',{name:'收入與投資',exact:true}).click();
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   await page.getByLabel('實際入帳日（未入帳留白）').fill(today);await page.getByRole('button',{name:'儲存收入與投資'}).click();
   await expect(page.getByRole('region',{name:'本月收入與投資'}).locator('.badge')).toHaveText('薪資已入帳');
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await expect(page.getByRole('region',{name:'每月收支'})).toContainText('薪資已入帳');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:'匯入帳單'}).click();
@@ -90,6 +90,7 @@ test('blank vs zero, salary receipt, original photo persists and reloads', async
 
 test('beginner guidance, partial drafts, deletion and visible settings feedback', async ({ page, request }, info) => {
   await page.goto('/');
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await expect(page.getByRole('region',{name:'本月進度'})).toBeInViewport();
   await page.getByRole('button',{name:'設定固定帳單',exact:true}).click();
   const title=page.locator('#fixed-settings').getByLabel('名稱',{exact:true});
@@ -119,7 +120,7 @@ test('beginner guidance, partial drafts, deletion and visible settings feedback'
   page.once('dialog',dialog=>dialog.accept());
   await editor.getByRole('button',{name:'刪除草稿',exact:true}).click();
   saved=await (await request.get('/api/demo')).json();expect(saved.drafts).toHaveLength(0);
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.locator('.trend-panel').scrollIntoViewIfNeeded();
   const sizes=await page.locator('.trend-scroll').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));
   expect(sizes.scroll).toBeLessThanOrEqual(sizes.width);
@@ -139,7 +140,7 @@ test('unsaved changes can be kept, discarded or saved before navigation', async 
   await page.getByLabel('本月股息').fill('0');
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   await dialog.getByRole('button',{name:'儲存並離開'}).click();
-  await expect(page.getByRole('heading',{name:'收支總覽',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'收支概況',exact:true})).toBeVisible();
   let data=await (await request.get('/api/demo')).json();
   expect(data.investments[data.month]).toEqual({amount:12000,dividends:0});
   await page.getByRole('button',{name:'收入與投資',exact:true}).click();
@@ -153,7 +154,7 @@ test('unsaved changes can be kept, discarded or saved before navigation', async 
   await page.getByLabel('實際入帳日（未入帳留白）').fill(today);
   await page.getByRole('button',{name:'儲存收入與投資'}).click();
   await expect(page.locator('.floating-notice')).toContainText('已儲存');
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await expect(page.getByRole('region',{name:'每月收支'})).toContainText('實際收入');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:'帳單',exact:true}).click();
@@ -183,7 +184,7 @@ test('failed save keeps edits; save-and-leave saves both income forms', async ({
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button',{name:'儲存並離開',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'收支總覽',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'收支概況',exact:true})).toBeVisible();
   const data=await (await request.get('/api/demo')).json();
   expect(data.investments[data.month].amount).toBe(2000);
   expect(data.totals[data.month].salary).toBe(70000);
