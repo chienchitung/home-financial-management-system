@@ -107,6 +107,8 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
     const observer = new ResizeObserver(() => setAvailable(element.clientWidth));
     observer.observe(element); return () => observer.disconnect();
   }, []);
+  /** The month under the pointer, or tapped/focused on touch and keyboard. */
+  const [active, setActive] = useState<number | null>(null);
   const height = 244, top = 26, bottom = 218, left = 44, right = 34;
   // Fit every month on screen; only very long periods scroll sideways.
   const slot = Math.min(76, Math.max(22, (available - left - right) / months.length));
@@ -135,15 +137,14 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
         </g>)}
         {months.map((row, index) => {
           const x = left + slot * index + (slot - bar * 2 - 3) / 2;
-          return <g key={row.month} className="month">
-            <title>{`${row.month}\n收入 ${money(monthIncome(row))}\n日常支出 ${money(row.dailySpend)}${row.oneoffSpend ? `\n大額支出 ${money(row.oneoffSpend)}` : ''}`}</title>
+          return <g key={row.month} className={'month' + (active === index ? ' active' : '')}>
             <rect className="hit" x={left + slot * index} y={top} width={slot} height={bottom - top} rx="6"/>
             <rect className="income" x={x} y={y(monthIncome(row))} width={bar} height={bottom - y(monthIncome(row))} rx="3"/>
             <rect className="daily" x={x + bar + 3} y={y(row.dailySpend)} width={bar} height={bottom - y(row.dailySpend)} rx="3"/>
             {row.oneoffSpend > 0 && <rect className="oneoff" x={x + bar + 3} y={y(row.dailySpend + row.oneoffSpend)} width={bar} height={Math.max(0, y(row.dailySpend) - y(row.dailySpend + row.oneoffSpend) - 1.5)} rx="3"/>}
             {row.dailySpend + row.oneoffSpend > ceiling && <>
               <rect className="cut" x={x + bar + 2} y={top + 7} width={bar + 2} height="3"/>
-              <text className="cut-label" x={x + bar + 3 + bar / 2} y={top - 6} textAnchor="middle">{short(row.oneoffSpend)}</text></>}
+              <text className={'cut-label' + (narrow ? ' narrow' : '')} x={x + bar + 3 + bar / 2} y={top - 6} textAnchor="middle">{narrow ? short(row.oneoffSpend).replace(' ', '') : short(row.oneoffSpend)}</text></>}
             <text x={left + slot * index + slot / 2} y={height - 6} textAnchor="middle">{narrow ? Number(row.month.slice(5)) : monthLabel(row.month)}</text>
           </g>;
         })}
@@ -152,7 +153,38 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
         <line className="average daily" x1={left} x2={end} y1={y(daily)} y2={y(daily)}/>
         <text className="average-label daily" x={end + 4} y={dailyLabel + 4}>平均</text>
       </svg>
+      <div className="bars-hits" style={{ width }} role="group" aria-label="每月金額，移到或點選月份查看">
+        {months.map((row, index) => <button key={row.month} type="button" className="bar-hit"
+          style={{ left: left + slot * index, width: slot, top, height: bottom - top }}
+          aria-label={tipText(row)} aria-describedby={active === index ? 'bar-tip' : undefined}
+          onPointerEnter={event => { if (event.pointerType === 'mouse') setActive(index); }}
+          onPointerLeave={event => { if (event.pointerType === 'mouse') setActive(current => current === index ? null : current); }}
+          onFocus={() => setActive(index)} onBlur={() => setActive(current => current === index ? null : current)}
+          onClick={() => setActive(index)}/>)}
+        {active !== null && months[active] && <Tip row={months[active]} top={top}
+          left={left + slot * active} right={left + slot * (active + 1)} flip={left + slot * active + slot / 2 > width / 2}/>}
+      </div>
     </div>
+  </div>;
+}
+
+const tipText = (row: CashflowMonth) => {
+  const surplus = monthIncome(row) - row.dailySpend - row.oneoffSpend;
+  return `${row.month.slice(0, 4)} 年 ${monthLabel(row.month)}：收入 ${money(monthIncome(row))}，日常支出 ${money(row.dailySpend)}`
+    + (row.oneoffSpend ? `，大額支出 ${money(row.oneoffSpend)}` : '') + `，結餘 ${money(surplus)}`;
+};
+
+/** Card beside the hovered month (on the side with more room), so it never hides that month's bars or leaves the chart. */
+function Tip({ row, top, left, right, flip }: { row: CashflowMonth; top: number; left: number; right: number; flip: boolean }) {
+  const surplus = monthIncome(row) - row.dailySpend - row.oneoffSpend;
+  return <div id="bar-tip" className={'bar-tip' + (flip ? ' flip' : '')} role="tooltip" style={flip ? { left: left - 6, top } : { left: right + 6, top }}>
+    <b>{row.month.slice(0, 4)} 年 {monthLabel(row.month)}</b>
+    <dl>
+      <div className="income"><dt>收入</dt><dd>{money(monthIncome(row))}</dd></div>
+      <div className="daily"><dt>日常支出</dt><dd>{money(row.dailySpend)}</dd></div>
+      {row.oneoffSpend > 0 && <div className="oneoff"><dt>大額支出</dt><dd>{money(row.oneoffSpend)}</dd></div>}
+      <div className={'total' + (surplus < 0 ? ' negative' : '')}><dt>結餘</dt><dd>{money(surplus)}</dd></div>
+    </dl>
   </div>;
 }
 

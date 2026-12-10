@@ -258,7 +258,34 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .bars rect.hit { fill: transparent; }
 .bars rect.cut { fill: var(--surface); }
 .bars .cut-label { font-size: 11px; font-weight: 650; fill: var(--expense); }
-.bars .month:hover rect.hit { fill: var(--surface-2); }
+.bars .cut-label.narrow { font-size: 9.5px; letter-spacing: -.02em; }
+.bars .month.active rect.hit { fill: var(--surface-2); }
+.bars .month.active text:last-of-type { fill: var(--ink); font-weight: 650; }
+.bars-scroll { position: relative; }
+.bars-hits { position: absolute; inset: 0 auto 0 0; pointer-events: none; }
+.bar-hit { position: absolute; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; pointer-events: auto; cursor: default; }
+.bar-hit:hover { background: transparent; border: 0; }
+.bar-hit:focus-visible { outline-offset: -2px; }
+.bar-tip {
+  position: absolute; z-index: 2; min-width: 168px; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm); pointer-events: none; animation: tip-in .12s ease-out;
+}
+.bar-tip.flip { transform: translateX(-100%); }
+.bar-tip b { display: block; margin-bottom: 6px; font-size: var(--fs-md); }
+.bar-tip dl { display: grid; gap: 3px; margin: 0; }
+.bar-tip dl > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.bar-tip dt { display: flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap; }
+.bar-tip dt::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--ink-3); }
+.bar-tip .income dt::before { background: var(--income); }
+.bar-tip .daily dt::before { background: var(--expense); }
+.bar-tip .oneoff dt::before { background: var(--oneoff); }
+.bar-tip .total { margin-top: 3px; padding-top: 5px; border-top: 1px solid var(--line); }
+.bar-tip .total dt::before { display: none; }
+.bar-tip .total dd { color: var(--income); }
+.bar-tip .total.negative dd { color: var(--expense); }
+.bar-tip dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@keyframes tip-in { from { opacity: 0; } }
 .bars line.average { stroke-width: 1.5; stroke-dasharray: 5 4; }
 .bars line.average.income { stroke: var(--income); }
 .bars line.average.daily { stroke: var(--expense); }

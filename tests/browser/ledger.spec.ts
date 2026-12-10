@@ -219,3 +219,23 @@ test('collapsing fixed-bill settings asks before dropping unsaved edits', async 
   await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'繼續編輯'}).click();
   await expect(page.locator('#fixed-settings').getByLabel('名稱',{exact:true})).toHaveValue('網路費');
 });
+
+test('overview chart shows a month\'s amounts on hover or tap', async ({ page }, info) => {
+  // Fictional statement figures; the real ones live only in the database.
+  const months=Array.from({length:6},(_,i)=>({month:`2026-0${i+1}`,salary:60000,otherIncome:0,investIncome:i===1?5000:0,onetimeIncome:0,
+    dailySpend:30000+i*1000,oneoffSpend:i===4?250000:0,invested:10000,complete:true}));
+  await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[{month:'2026-05',label:'家具家電',amount:250000}]}}));
+  await page.goto('/');
+  const hits=page.getByRole('group',{name:'每月金額，移到或點選月份查看'}).getByRole('button');
+  await expect(hits).toHaveCount(6);
+  if (info.project.name==='mobile') await hits.nth(4).tap(); else await hits.nth(4).hover();
+  const tip=page.getByRole('tooltip');
+  await expect(tip).toContainText('2026 年 5 月');
+  await expect(tip).toContainText('NT$ 60,000');await expect(tip).toContainText('NT$ 34,000');
+  await expect(tip).toContainText('NT$ 250,000');await expect(tip).toContainText('NT$ -224,000');
+  const [box,chart]=await Promise.all([tip.boundingBox(),page.locator('.bars-scroll').boundingBox()]);
+  expect(box!.x).toBeGreaterThanOrEqual(chart!.x);expect(box!.x+box!.width).toBeLessThanOrEqual(chart!.x+chart!.width+1);
+  if (info.project.name!=='mobile') { await page.mouse.move(0,0); await expect(tip).toHaveCount(0); }
+  await hits.nth(1).focus();await expect(tip).toContainText('2026 年 2 月');await expect(tip).toContainText('NT$ 65,000');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+});
