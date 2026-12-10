@@ -1,0 +1,32 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'assets-unit-'));
+execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/assets.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
+const {summarizeAssets}=require(path.join(temporary,'assets.js'));
+test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
+// Fictional balances.
+const row=(month,institution,label,amountTwd,asOf,fields={})=>({month,kind:'bank',institution,label,currency:'TWD',amount:amountTwd,amountTwd,asOf,...fields});
+const data={available:true,rates:[{currency:'TWD',rate:1,asOf:'2026-03-10'},{currency:'USD',rate:30,asOf:'2026-03-10'}],rows:[
+  row('2026-01','甲銀行','台幣存款',100000,'2026-01-31'),row('2026-01','乙證券','台股',500000,'2026-01-31',{kind:'securities'}),
+  row('2026-02','甲銀行','台幣存款',120000,'2026-02-27'),row('2026-02','乙證券','台股',540000,'2026-02-28',{kind:'securities'}),
+  row('2026-02','丙銀行','外幣存款（USD）',30000,'2026-01-15',{currency:'USD',amount:1000}),row('2026-02','丁銀行','台幣存款',0,'2026-02-20')]};
+
+test('totals each month, compares with earlier months and flags old statements',()=>{
+  const summary=summarizeAssets(data);
+  assert.equal(summary.month,'2026-02');
+  assert.deepEqual(summary.latest,{month:'2026-02',bank:150000,securities:540000,other:0,total:690000});
+  assert.equal(summary.monthChange,90000);assert.deepEqual(summary.sinceStart,{from:'2026-01',change:90000});
+  assert.deepEqual(summary.institutions.map(group=>[group.institution,group.total]),[['乙證券',540000],['甲銀行',120000],['丙銀行',30000]]);
+  assert.deepEqual(summary.stale.map(item=>item.institution),['丙銀行']);
+  assert.deepEqual(summary.foreign.map(rate=>rate.currency),['USD']);
+});
+
+test('an earlier month can be picked; no rows gives no summary',()=>{
+  const summary=summarizeAssets(data,'2026-01');
+  assert.equal(summary.latest.total,600000);assert.equal(summary.monthChange,undefined);
+  assert.equal(summarizeAssets({available:false,rows:[],rates:[]}),undefined);
+});

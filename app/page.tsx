@@ -5,6 +5,7 @@ import { type Bill, type Draft, type Ledger } from '../lib/model';
 import { checklist, money, shiftMonth, summarize, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
 import { MonthlyTrend } from './report-charts';
+import { AssetsOverview } from './assets-overview';
 import { CashflowOverview } from './cashflow-overview';
 import { FormSafety, TrackedForm, useFormSafety } from './form-safety';
 import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
@@ -13,6 +14,7 @@ import { BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './
 const sections = [
   { title: '總覽', icon: 'dashboard', heading: '收支概況', subtitle: '依銀行與信用卡對帳單計算的長期平均' },
   { title: '帳單', icon: 'inbox', heading: '帳單', subtitle: '收齊、核對、繳款，一個月一次' },
+  { title: '資產', icon: 'wallet', heading: '資產', subtitle: '各銀行與證券帳戶的月底餘額' },
   { title: '收入與投資', icon: 'report', heading: '收入與投資', subtitle: '每月薪資、投資投入與股息' },
 ] as const;
 const monthLabel = (value: string) => `${Number(value.slice(5))} 月`;
@@ -171,7 +173,7 @@ function LedgerApp() {
   </aside><main>
     <header className="page-header">
       <div><h1>{current.heading}</h1><p className="page-sub">{current.subtitle}</p></div>
-      {data&&report&&tab!=='總覽'&&<div className="month-nav" role="group" aria-label="切換月份">
+      {data&&report&&tab!=='總覽'&&tab!=='資產'&&<div className="month-nav" role="group" aria-label="切換月份">
         <button type="button" className="icon-button" aria-label="上個月" disabled={busy} onClick={()=>changeMonth(shiftMonth(month,-1))}>‹</button>
         <label className="month-picker"><Icon name="calendar"/><span aria-hidden="true">{month.slice(0,4)} 年 {monthLabel(month)}</span>
           <input aria-label="查看月份" type="month" value={month} min="2000-01" max="2099-12" disabled={busy} onClick={event=>{try{event.currentTarget.showPicker?.();}catch{}}} onChange={event=>changeMonth(event.target.value)}/></label>
@@ -188,6 +190,7 @@ function LedgerApp() {
         <section className="panel" aria-label="未繳帳單"><div className="section-title"><h2>未繳帳單 <span className="count">{unpaid.length}</span></h2>{unpaid.length>0&&<small><span className="nowrap">合計 {money(unpaid.reduce((sum,bill)=>sum+bill.amount,0))}</span> · <span className="nowrap">最近期限 {unpaid[0].due}</span></small>}</div>
           {!unpaid.length&&<p className="empty-state">目前沒有待繳帳單。</p>}<div className="bill-rows"><BillList bills={unpaid} busy={busy} send={send} edit={editBill} showMonth/></div></section>
       </>}
+      {tab==='資產'&&<AssetsOverview/>}
       {tab==='帳單'&&<div className="bills-layout">
         <div className="bills-side">
           {metrics&&<section className="panel stats" aria-label="每月收支">{metrics.map(item=><article className={'metric '+item.icon} key={item.label}>

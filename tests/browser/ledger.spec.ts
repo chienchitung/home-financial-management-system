@@ -256,3 +256,21 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   const svg=await page.locator('svg.bars').evaluate(el=>[Math.round(el.getBoundingClientRect().width),Number(el.getAttribute('width'))]);
   expect(svg[0]).toBe(Math.round(svg[1]));
 });
+
+test('assets tab totals each institution and shows an earlier month on click', async ({ page }) => {
+  // Fictional balances; the real ones live only in the database.
+  const row=(month:string,institution:string,label:string,amountTwd:number,asOf:string,extra={})=>({month,kind:'bank',institution,label,currency:'TWD',amount:amountTwd,amountTwd,asOf,...extra});
+  await page.route('**/api/assets',route=>route.fulfill({json:{available:true,rates:[{currency:'USD',rate:30,asOf:'2026-03-10'}],rows:[
+    row('2026-01','甲銀行','台幣存款',100000,'2026-01-30'),row('2026-01','乙證券','台股',500000,'2026-01-31',{kind:'securities'}),
+    row('2026-02','甲銀行','台幣存款',120000,'2026-02-27'),row('2026-02','乙證券','台股',540000,'2026-02-28',{kind:'securities'}),
+    row('2026-02','丙銀行','外幣存款（USD）',30000,'2026-01-15',{currency:'USD',amount:1000})]}}));
+  await page.goto('/');
+  await page.getByRole('button',{name:'資產',exact:true}).click();
+  const total=page.getByRole('region',{name:'總資產'});
+  await expect(total).toContainText('NT$ 690,000');await expect(total).toContainText('較上月 +NT$ 90,000');
+  const list=page.getByRole('region',{name:'各機構餘額'});
+  await expect(list).toContainText('丙銀行');await expect(list).toContainText('USD 1,000');await expect(list).toContainText('資料只到 1/15');
+  await page.getByRole('group',{name:'每月底資產，點選月份查看明細'}).getByRole('button').first().click();
+  await expect(total).toContainText('NT$ 600,000');await expect(list).not.toContainText('丙銀行');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+});

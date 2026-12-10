@@ -5,6 +5,7 @@ import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
 import { apply, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
 import { shiftMonth, taipeiToday } from './summary';
+import type { AssetData } from './assets';
 import type { CashflowData } from './cashflow';
 
 /**
@@ -387,6 +388,27 @@ export async function loadCashflow(): Promise<CashflowData> {
       oneoffSpend: Number(row.oneoff_spend), invested: Number(row.invested), complete: row.complete === true })),
     oneoff: oneoff.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
     incomeOneoff: income.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
+  };
+}
+
+export async function loadAssets(): Promise<AssetData> {
+  const mode = storageMode();
+  if (mode === 'unavailable') throw new StorageUnavailable();
+  // Balances come only from imported statements, which live in the database.
+  if (mode === 'file') return { available: false, rows: [], rates: [] };
+  const exists = await pool().query<{ view: string | null; rates: string | null }>(
+    "SELECT to_regclass('asset_balances')::text AS view, to_regclass('fx_rates')::text AS rates");
+  if (!exists.rows[0]?.view) return { available: false, rows: [], rates: [] };
+  const rows = await pool().query(
+    "SELECT month, kind, institution, label, currency, amount, amount_twd, to_char(as_of, 'YYYY-MM-DD') AS as_of FROM asset_balances ORDER BY month, institution, label");
+  const rates = exists.rows[0].rates
+    ? await pool().query("SELECT currency, rate, to_char(as_of, 'YYYY-MM-DD') AS as_of FROM fx_rates ORDER BY currency")
+    : { rows: [] };
+  return {
+    available: rows.rows.length > 0,
+    rows: rows.rows.map(row => ({ month: row.month, kind: row.kind, institution: row.institution, label: row.label, currency: row.currency,
+      amount: Number(row.amount), amountTwd: Number(row.amount_twd), asOf: row.as_of })),
+    rates: rates.rows.map(row => ({ currency: row.currency, rate: Number(row.rate), asOf: row.as_of })),
   };
 }
 

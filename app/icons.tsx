@@ -10,6 +10,7 @@ const artwork = {
   balance: <><path d="M4 7h16M12 4v16m-5 0h10M7 7l-3 7h6zm10 0-3 7h6z"/></>,
   paper: <><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h8m-8 4h4"/></>,
   card: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></>,
+  wallet: <><path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h10v3"/><path d="M16 13.5h.01M20 11h-4a2.5 2.5 0 0 0 0 5h4"/></>,
   bank: <><path d="m3 9 9-6 9 6H3zm2 11h14M7 12v5m5-5v5m5-5v5"/></>,
   camera: <><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/></>,
   sync: <><path d="M20 9a8 8 0 0 0-14-3L3 9m0-5v5h5m-4 6a8 8 0 0 0 14 3l3-3m0 5v-5h-5"/></>,

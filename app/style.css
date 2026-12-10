@@ -489,6 +489,66 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .google-button:hover { border-color: var(--ink-3); background: var(--surface-2); }
 .missing-env { margin: 0; padding-left: 20px; }
 
+/* ---------- Assets ---------- */
+.asset-total { display: block; margin-top: 14px; font-size: clamp(30px, 5vw, 40px); font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.asset-changes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.change { padding: 3px 10px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 650; font-variant-numeric: tabular-nums; }
+.change.up { background: color-mix(in srgb, var(--income) 12%, transparent); color: var(--income); }
+.change.down { background: color-mix(in srgb, var(--expense) 12%, transparent); color: var(--expense); }
+.composition { display: flex; gap: 3px; height: 10px; margin: 22px 0 12px; }
+.composition > span { border-radius: 3px; }
+.composition .bank, .asset-column .stack .bank, .legend .bank::before { background: var(--income); }
+.composition .securities, .asset-column .stack .securities, .legend .securities::before { background: var(--invest); }
+.composition .other, .asset-column .stack .other { background: var(--ink-3); }
+.composition-legend { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.composition-legend > div { display: grid; gap: 2px; }
+.composition-legend dt { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--fs-sm); }
+.composition-legend dt::before { content: ''; width: 9px; height: 9px; border-radius: 2px; background: var(--ink-3); }
+.composition-legend .bank dt::before { background: var(--income); }
+.composition-legend .securities dt::before { background: var(--invest); }
+.composition-legend dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.composition-legend dd small { display: inline; margin-left: 6px; color: var(--ink-3); font-weight: 500; }
+.asset-plot { position: relative; height: 230px; margin: 18px 0 0 48px; }
+.asset-grid { position: absolute; inset: 0 0 24px; pointer-events: none; }
+.asset-grid > span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.asset-grid > span:last-child { border-top-color: var(--line-strong); }
+.asset-grid i { position: absolute; right: calc(100% + 8px); top: -8px; font-style: normal; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.asset-columns { position: absolute; inset: 0; display: flex; }
+.asset-column { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0 0 24px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+.asset-column:hover, .asset-column:focus-visible { background: var(--surface-2); }
+.asset-column .stack { display: flex; flex-direction: column; gap: 1.5px; width: min(30px, 60%); overflow: hidden; border-radius: 4px 4px 0 0; }
+.asset-column .stack > span { min-height: 1px; }
+.asset-column.active .stack { outline: 2px solid var(--ink); outline-offset: 2px; }
+.asset-month { position: absolute; bottom: 4px; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.asset-column.active .asset-month { color: var(--ink); font-weight: 700; }
+.asset-tip { position: absolute; z-index: 3; top: 0; left: calc(100% + 4px); display: none; min-width: 168px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-lg, 0 10px 30px rgba(0,0,0,.12)); text-align: left; font-size: var(--fs-sm); pointer-events: none; }
+.asset-column.flip .asset-tip { left: auto; right: calc(100% + 4px); }
+.asset-column:hover .asset-tip, .asset-column:focus-visible .asset-tip { display: grid; gap: 3px; }
+.asset-tip b { margin-bottom: 3px; }
+.asset-tip span { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.asset-tip .bank::before, .asset-tip .securities::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--income); }
+.asset-tip .securities::before { background: var(--invest); }
+.asset-tip .total { margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--ink); font-weight: 650; }
+.institution-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 18px; }
+.institution-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-bottom: 8px; }
+.institution-head strong { font-variant-numeric: tabular-nums; }
+.institution-list .share > span { background: var(--income); }
+.institution-list .securities .share > span { background: var(--invest); }
+.account-list { list-style: none; margin: 8px 0 0 42px; padding: 0; display: grid; gap: 6px; }
+.account-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(110px, auto); align-items: baseline; gap: 12px; font-size: var(--fs-md); }
+.account-list li > span:first-child small { display: inline; margin-left: 8px; color: var(--ink-3); font-size: var(--fs-sm); }
+.account-list b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.as-of { color: var(--ink-3); font-size: var(--fs-sm); }
+.as-of.stale { color: var(--warning, #9a6b12); font-weight: 600; }
+.asset-notes { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--fs-sm); }
+.asset-notes p { margin: 4px 0; }
+@media (max-width: 740px) {
+  .asset-plot { margin-left: 40px; height: 200px; }
+  .account-list { margin-left: 0; }
+  .account-list li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .account-list .as-of { grid-row: 2; }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .bills-layout { grid-template-columns: minmax(0, 1fr); }
@@ -517,7 +577,7 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   .brand > span .icon { width: 19px; height: 19px; }
   .brand small { display: none; }
   nav {
-    position: fixed; inset: auto 0 0; z-index: 6; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+    position: fixed; inset: auto 0 0; z-index: 6; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
     padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
     background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: saturate(1.4) blur(10px);
   }
