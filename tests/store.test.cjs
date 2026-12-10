@@ -5,12 +5,14 @@ const os=require('node:os');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'ledger-unit-'));
-process.env.DEMO_DATA_DIR=path.join(temporary,'data');fs.mkdirSync(process.env.DEMO_DATA_DIR);
+process.env.LEDGER_DATA_DIR=path.join(temporary,'data');fs.mkdirSync(process.env.LEDGER_DATA_DIR);
 execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/store.ts','lib/model.ts','lib/summary.ts','--outDir',path.join(temporary,'compiled'),'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig','--types','node']);
 const {mutate,read,present}=require(path.join(temporary,'compiled/store.js'));
 const {summarize,checklist,isExpected,shiftMonth}=require(path.join(temporary,'compiled/summary.js'));
+// A bill as an import would deliver it (title and amount already read from the statement).
+function imported(){const data=read();data.drafts.push({id:'imported-'+data.drafts.length,title:'中華電信',month:'2026-11',due:'2026-11-24',amount:699,source:'paper'});write(data);}
 const fixture=()=>({month:'2026-11',salary:68000,synced:false,entries:[],drafts:[],bills:[]});
-function write(data=fixture()){fs.writeFileSync(path.join(process.env.DEMO_DATA_DIR,'ledger.json'),JSON.stringify(data));}
+function write(data=fixture()){fs.writeFileSync(path.join(process.env.LEDGER_DATA_DIR,'ledger.json'),JSON.stringify(data));}
 function schedule(fields={}){mutate({action:'schedule',title:'電費',source:'paper',startMonth:'2026-11',endMonth:'',interval:2,dueDay:31,...fields});return read().schedules.at(-1);}
 function confirmDraft(draft,fields={}){mutate({action:'confirm',id:draft.id,title:draft.title,month:draft.month,due:draft.due,amount:1200,source:draft.source,scheduleId:draft.scheduleId,...fields});}
 test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
@@ -23,17 +25,17 @@ const yearly=schedule({title:'保費',interval:12,startMonth:'2026-02',endMonth:
 mutate({action:'schedule_draft',id:yearly.id,month:'2027-02'});assert.equal(read().drafts[0].due,'2027-02-28');assert.equal(shiftMonth('2026-01',-1),'2025-12');});
 test('missing and draft bills block completion; duplicate confirmation rejected',()=>{write();const recurring=schedule({interval:1});assert.throws(()=>mutate({action:'complete_month',month:'2026-11',complete:true}));
 mutate({action:'schedule_draft',id:recurring.id,month:'2026-11'});assert.throws(()=>mutate({action:'schedule_draft',id:recurring.id,month:'2026-11'}));assert.throws(()=>mutate({action:'complete_month',month:'2026-11',complete:true}));const draft=read().drafts[0];confirmDraft(draft);assert.equal(checklist(read(),'2026-11')[0].bill.amount,1200);assert.throws(()=>confirmDraft(draft));mutate({action:'complete_month',month:'2026-11',complete:true});assert.equal(summarize(read(),'2026-11').billsComplete,true);});
-test('edit, pay, undo, void, restore preserve source and avoid double expense',()=>{write();mutate({action:'paper',title:'中華電信',month:'2026-11'});const draft=read().drafts[0];confirmDraft(draft);const common={id:draft.id,title:'電信修正',source:'paper',month:'2026-11',due:'2026-11-20',amount:1300,autoDebit:true};
+test('edit, pay, undo, void, restore preserve source and avoid double expense',()=>{write();imported();const draft=read().drafts[0];confirmDraft(draft);const common={id:draft.id,title:'電信修正',source:'paper',month:'2026-11',due:'2026-11-20',amount:1300,autoDebit:true};
 mutate({action:'complete_month',month:'2026-11',complete:true});mutate({action:'edit_bill',...common});assert.equal(summarize(read(),'2026-11').billsComplete,false);assert.equal(read().bills[0].original.amount,699);
 mutate({action:'pay',id:draft.id,date:'2026-11-01'});assert.equal(summarize(read(),'2026-11').expenses,1300);mutate({action:'unpay',id:draft.id});assert.equal(read().bills[0].paidOn,undefined);assert.equal(summarize(read(),'2026-11').expenses,1300);
 mutate({action:'void_bill',id:draft.id});assert.equal(summarize(read(),'2026-11').expenses,0);mutate({action:'restore_bill',id:draft.id});assert.equal(summarize(read(),'2026-11').expenses,1300);
 mutate({action:'edit_bill',...common,month:'2026-12'});assert.equal(summarize(read(),'2026-11').expenses,0);assert.equal(summarize(read(),'2026-12').expenses,1300);assert.equal(read().bills[0].original.amount,699);});
-test('card-covered bills do not duplicate card totals',()=>{write();mutate({action:'paper',title:'中華電信',month:'2026-11'});confirmDraft(read().drafts[0],{coveredByCard:true,amount:699});const id=read().bills[0].id;assert.equal(summarize(read(),'2026-11').expenses,0);assert.throws(()=>mutate({action:'pay',id,date:'2026-11-01'}));
+test('card-covered bills do not duplicate card totals',()=>{write();imported();confirmDraft(read().drafts[0],{coveredByCard:true,amount:699});const id=read().bills[0].id;assert.equal(summarize(read(),'2026-11').expenses,0);assert.throws(()=>mutate({action:'pay',id,date:'2026-11-01'}));
 const data=read();data.drafts.push({id:'card',title:'卡費',month:'2026-11',due:'2026-11-25',amount:2000,source:'card'});write(data);confirmDraft(read().drafts[0],{amount:2000});assert.equal(summarize(read(),'2026-11').expenses,2000);});
 test('investment replaces monthly amounts; salary is estimated until dated',()=>{write();mutate({action:'investment',month:'2026-11',amount:10000,dividends:1000});mutate({action:'investment',month:'2026-11',amount:12000,dividends:2000});assert.equal(summarize(read(),'2026-11').income,70000);assert.equal(summarize(read(),'2026-11').investment,12000);assert.equal(summarize(read(),'2026-11').salaryReceived,false);
 mutate({action:'salary',month:'2026-11',amount:68000,receivedOn:'2026-11-01'});assert.equal(summarize(read(),'2026-11').salaryReceived,true);mutate({action:'salary',month:'2026-11',amount:68000,receivedOn:''});assert.equal(summarize(read(),'2026-11').salaryReceived,false);
 for(const amount of [-1,1.1,'0',1000000000])assert.throws(()=>mutate({action:'investment',month:'2026-11',amount,dividends:0}));});
-test('legacy data and explicit zero survive upgrade with backup',()=>{const old=fixture();old.entries=[{id:'salary',date:'2026-11-30',amount:68000,kind:'income',label:'預設'},{id:'old-expense',date:'2026-11-01',amount:999999,kind:'expense',label:'legacy'}];old.investments={'2026-11':{amount:0,dividends:0}};write(old);assert.equal(present(read()).totals['2026-11'].expenses,0);assert.equal(summarize(read(),'2026-11').investment,0);assert.equal(summarize(read(),'2026-11').salaryReceived,false);mutate({action:'complete_month',month:'2026-11',complete:true});assert.ok(fs.existsSync(path.join(process.env.DEMO_DATA_DIR,'ledger.json.before-v020')));assert.equal(read().entries.length,2);});
+test('legacy data and explicit zero survive upgrade with backup',()=>{const old=fixture();old.entries=[{id:'salary',date:'2026-11-30',amount:68000,kind:'income',label:'預設'},{id:'old-expense',date:'2026-11-01',amount:999999,kind:'expense',label:'legacy'}];old.investments={'2026-11':{amount:0,dividends:0}};write(old);assert.equal(present(read()).totals['2026-11'].expenses,0);assert.equal(summarize(read(),'2026-11').investment,0);assert.equal(summarize(read(),'2026-11').salaryReceived,false);mutate({action:'complete_month',month:'2026-11',complete:true});assert.ok(fs.existsSync(path.join(process.env.LEDGER_DATA_DIR,'ledger.json.before-v020')));assert.equal(read().entries.length,2);});
 test('partial manual drafts stay outside expenses, explicit zero survives, deletion releases completion',()=>{
   write();mutate({action:'manual_draft',month:'2026-11'});
   const draft=read().drafts[0];
@@ -59,3 +61,15 @@ assert.throws(()=>mutate({action:'month_income',month:'2026-11',salary:70000,rec
 assert.equal(summarize(read(),'2026-11').salary,68000);
 mutate({action:'month_income',month:'2026-11',salary:70000,receivedOn:'2026-11-01',amount:5000,dividends:null});
 const report=summarize(read(),'2026-11');assert.equal(report.salary,70000);assert.equal(report.salaryReceived,true);assert.equal(report.investment,5000);assert.equal(report.dividends,null);});
+test('a new ledger is empty and a bill photo starts a blank draft',()=>{
+  fs.rmSync(path.join(process.env.LEDGER_DATA_DIR,'ledger.json'),{force:true});
+  const fresh=read();assert.deepEqual([fresh.bills,fresh.drafts,fresh.schedules,fresh.entries],[[],[],[],[]]);assert.equal(fresh.salary,0);
+  write();const id='0f8fad5b-d9cb-469f-a165-70867728950e';
+  assert.throws(()=>mutate({action:'photo_draft',month:'2026-11',attachmentId:id}),/照片不存在/);
+  fs.mkdirSync(path.join(process.env.LEDGER_DATA_DIR,'attachments'),{recursive:true});
+  fs.writeFileSync(path.join(process.env.LEDGER_DATA_DIR,'attachments',id+'.json'),'{}');
+  mutate({action:'photo_draft',month:'2026-11',attachmentId:id});
+  const draft=read().drafts[0];
+  assert.equal(draft.attachmentId,id);assert.equal(draft.title,'');assert.equal(draft.amountUnfilled,true);assert.equal(draft.manual,true);
+  assert.throws(()=>mutate({action:'sync'}),/無法識別/);assert.throws(()=>mutate({action:'paper',title:'中華電信',month:'2026-11'}),/無法識別/);
+});

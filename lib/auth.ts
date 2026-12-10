@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  *
  * Mode is derived from the environment:
  * - "google": all required variables are set; every page and API needs a valid session.
- * - "local": nothing is configured and we are not on Vercel; the local demo runs without login.
+ * - "local": nothing is configured and we are not on Vercel; the app runs locally without login.
  * - "misconfigured": partially configured, or on Vercel without configuration; everything is locked.
  */
 export const SESSION_COOKIE = 'hl_session';
@@ -129,7 +129,7 @@ export function denyUnlessAuthorized(request: Request): Response | null {
     : Response.json({ error: '登入已失效，請重新登入。' }, { status: 401 });
 }
 
-/** The signed-in user for audit records; null in local demo mode. */
+/** The signed-in user for audit records; null when running locally without login. */
 export function currentUser(request: Request): SessionUser | null {
   return readSession(readCookie(request, SESSION_COOKIE), authConfig());
 }

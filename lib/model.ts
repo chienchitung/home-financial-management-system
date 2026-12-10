@@ -22,6 +22,3 @@ export type MonthlyTotal = {
 };
 export type Ledger = Snapshot & { totals: Record<string, MonthlyTotal> };
 export type SendAction = (action: string, fields: Record<string, unknown>, message: string) => Promise<Ledger | undefined>;
-export const paperSamples = [
-  { title: '中華電信', amount: 699 }, { title: '臺北自來水', amount: 220 }, { title: '台灣電力', amount: 243 },
-];

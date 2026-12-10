@@ -26,7 +26,7 @@
 - **只換 persistence 層**：所有資料庫存取本來就集中在 `lib/repository.ts`
  （`loadLedger` / `runAction` / 附件），重構只動這一層，
   加上 `lib/db-schema.ts` 與 `scripts/db-import.mjs`。
-- **本機 Demo 不變**：沒有 `DATABASE_URL` 時仍走本機 JSON 檔（`lib/store.ts` 的檔案模式），
+- **本機模式不變**：沒有 `DATABASE_URL` 時仍走本機 JSON 檔（`lib/store.ts` 的檔案模式），
   正規化只影響 Postgres 模式。
 - **登入、環境變數、金額計算規則不動**。
 
@@ -66,7 +66,7 @@ ledgers             保留不動：舊 JSONB 文件整列凍結當備份，新�
 |---|---|---|
 | `Snapshot.month` | `households.current_month` | `YYYY-MM` |
 | `Snapshot.salary`（預設月薪） | `households.salary_cents` | 元→分 |
-| `Snapshot.synced` | `households.synced` | 是否同步過示範卡費 |
+| `Snapshot.synced` | `households.synced` | 舊版模擬同步旗標，已不使用 |
 | `Bill` / `Draft` 共通：`id` | `bills.id` / `drafts.id` | 主鍵，沿用原 UUID／字串 |
 | `title`、`month`、`due`、`amount` | 同名欄位（`due` 為 `date`；草稿 `due` 可空，空字串存 NULL） | `amount_cents` |
 | `source` | `source` | `CHECK IN ('paper','card','bank')` |

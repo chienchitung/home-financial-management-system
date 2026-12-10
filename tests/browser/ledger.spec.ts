@@ -2,11 +2,11 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-test.beforeEach(async ({ request }) => { const response=await request.post('/api/demo',{data:{action:'reset'}});expect(response.ok()).toBeTruthy(); });
+test.beforeEach(async ({ request }) => { const response=await request.post('/api/ledger',{data:{action:'reset'}});expect(response.ok()).toBeTruthy(); });
 
 test('monthly checklist, editing, payment reversal and recoverable voiding', async ({ page, request }, info) => {
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
-  const initial=await (await request.get('/api/demo')).json();const month=initial.month;
+  const initial=await (await request.get('/api/ledger')).json();const month=initial.month;
   await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();await expect(page.getByRole('region',{name:'每月收支'})).toContainText('資料未齊');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:/^固定帳單設定/}).click();
@@ -26,12 +26,12 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await page.getByLabel('本月股息',{exact:true}).fill('0');
   await page.getByRole('button',{name:'儲存收入與投資'}).click();
   await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,481');
+  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,701');
   const unpaidRow=page.locator('.record').filter({has:page.getByRole('button',{name:'電信測試'})});
   await expect(unpaidRow).toContainText('自動扣款');
   await unpaidRow.getByRole('button',{name:'記為已繳'}).click();
   await page.getByRole('button',{name:'儲存繳款',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,481');
+  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,701');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   const row=page.locator('#month-checklist .record').filter({has:page.getByRole('button',{name:'電信測試'})});
   await expect(row.locator('.badge')).toHaveText('已繳');
@@ -46,8 +46,8 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await page.getByRole('button',{name:'移除此帳單'}).click();
   await page.getByText('已移除清單（1）',{exact:true}).click();
   await page.getByRole('button',{name:'恢復帳單'}).click();
-  const saved=await (await request.get('/api/demo')).json();
-  expect(saved.totals[month].expenses).toBe(1619);expect(saved.totals[month].balance).toBeNull();
+  const saved=await (await request.get('/api/ledger')).json();
+  expect(saved.totals[month].expenses).toBe(1399);expect(saved.totals[month].balance).toBeNull();
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:'全年',exact:true}).click();
   await expect(page.getByRole('group',{name:'月份，點選後更新當月收支'}).getByRole('button')).toHaveCount(12);
@@ -76,11 +76,13 @@ test('blank vs zero, salary receipt, original photo persists and reloads', async
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await expect(page.getByRole('region',{name:'每月收支'})).toContainText('薪資已入帳');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await page.getByRole('button',{name:'匯入帳單'}).click();
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
-  await page.getByLabel('照片（選填）').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:image});
-  await page.getByRole('button',{name:'開始核對紙本'}).click();
+  await page.getByLabel('上傳帳單照片').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:image});
   await expect(page.getByRole('link',{name:'開啟／下載原始照片'})).toBeVisible();
+  const editor=page.getByRole('region',{name:'核對草稿'});
+  await expect(editor.getByLabel('應繳金額',{exact:true})).toHaveValue('');
+  const month=await page.getByLabel('查看月份',{exact:true}).inputValue();
+  await editor.getByLabel('帳單名稱').fill('中華電信');await editor.getByLabel('應繳金額',{exact:true}).fill('699');await editor.getByLabel('繳費期限').fill(month+'-24');
   await page.getByRole('button',{name:'儲存到帳本'}).click();await page.reload();
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:'中華電信',exact:true}).click();
@@ -114,12 +116,12 @@ test('beginner guidance, partial drafts, deletion and visible settings feedback'
   await editor.getByLabel('繳費期限').fill(month+'-28');
   await editor.getByRole('button',{name:'儲存到帳本'}).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
-  let saved=await (await request.get('/api/demo')).json();
+  let saved=await (await request.get('/api/ledger')).json();
   expect(saved.bills.find((b:any)=>b.title==='停車費').amount).toBe(1500);
   await page.getByRole('button',{name:'新增帳單',exact:true}).click();
   page.once('dialog',dialog=>dialog.accept());
   await editor.getByRole('button',{name:'刪除草稿',exact:true}).click();
-  saved=await (await request.get('/api/demo')).json();expect(saved.drafts).toHaveLength(0);
+  saved=await (await request.get('/api/ledger')).json();expect(saved.drafts).toHaveLength(0);
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.locator('.trend-panel').scrollIntoViewIfNeeded();
   const sizes=await page.locator('.trend-scroll').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));
@@ -141,7 +143,7 @@ test('unsaved changes can be kept, discarded or saved before navigation', async 
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   await dialog.getByRole('button',{name:'儲存並離開'}).click();
   await expect(page.getByRole('heading',{name:'收支概況',exact:true})).toBeVisible();
-  let data=await (await request.get('/api/demo')).json();
+  let data=await (await request.get('/api/ledger')).json();
   expect(data.investments[data.month]).toEqual({amount:12000,dividends:0});
   await page.getByRole('button',{name:'收入與投資',exact:true}).click();
   await page.getByLabel('本月新投入').fill('13000');
@@ -164,14 +166,14 @@ test('unsaved changes can be kept, discarded or saved before navigation', async 
   await dialog.getByRole('button',{name:'儲存並離開'}).click();
   await expect(page.getByRole('region',{name:'核對草稿'})).toBeVisible();
   await expect(page.getByLabel('應繳金額',{exact:true})).toBeFocused();
-  data=await (await request.get('/api/demo')).json();expect(data.bills.some((b:any)=>b.title==='尚未完成')).toBe(false);
+  data=await (await request.get('/api/ledger')).json();expect(data.bills.some((b:any)=>b.title==='尚未完成')).toBe(false);
 });
 
 test('failed save keeps edits; save-and-leave saves both income forms', async ({ page, request }) => {
   await page.goto('/');await page.getByRole('button',{name:'收入與投資',exact:true}).click();
   await page.getByLabel('本月新投入').fill('2000');
   await page.getByLabel('薪資金額',{exact:true}).fill('70000');
-  await page.route('**/api/demo',async route=>{
+  await page.route('**/api/ledger',async route=>{
     if(route.request().method()==='POST')await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'儲存暫時失敗，請重試。'})});
     else await route.continue();
   });
@@ -180,28 +182,25 @@ test('failed save keeps edits; save-and-leave saves both income forms', async ({
   await expect(page.locator('.floating-notice').getByRole('alert')).toContainText('儲存暫時失敗');
   await expect(page.getByLabel('本月新投入')).toHaveValue('2000');
   await expect(page.getByLabel('薪資金額',{exact:true})).toHaveValue('70000');
-  await page.unroute('**/api/demo');
+  await page.unroute('**/api/ledger');
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button',{name:'儲存並離開',exact:true}).click();
   await expect(page.getByRole('heading',{name:'收支概況',exact:true})).toBeVisible();
-  const data=await (await request.get('/api/demo')).json();
+  const data=await (await request.get('/api/ledger')).json();
   expect(data.investments[data.month].amount).toBe(2000);
   expect(data.totals[data.month].salary).toBe(70000);
 });
 
 test('large photos are shrunk in the browser before upload', async ({ page, request }) => {
   await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await page.getByRole('button',{name:'匯入帳單'}).click();
   // A 4000x3000 noisy PNG, far above the hosted upload limit.
   const png=Buffer.from(await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=4000;canvas.height=3000;
     const context=canvas.getContext('2d')!;const image=context.createImageData(4000,3000);
     for(let index=0;index<image.data.length;index+=4){image.data[index]=Math.random()*255;image.data[index+1]=Math.random()*255;image.data[index+2]=Math.random()*255;image.data[index+3]=255;}
     context.putImageData(image,0,0);return canvas.toDataURL('image/png').split(',')[1];}),'base64');
   expect(png.length).toBeGreaterThan(8*1024*1024);
-  await page.getByLabel('照片（選填）').setInputFiles({name:'scan.png',mimeType:'image/png',buffer:png});
-  await expect(page.getByText(/上傳前會自動縮小/)).toBeVisible();
-  await page.getByRole('button',{name:'開始核對紙本'}).click();
+  await page.getByLabel('上傳帳單照片').setInputFiles({name:'scan.png',mimeType:'image/png',buffer:png});
   const link=page.getByRole('link',{name:'開啟／下載原始照片'});await expect(link).toBeVisible();
   const stored=await request.get((await link.getAttribute('href'))!);
   expect(stored.headers()['content-type']).toBe('image/jpeg');

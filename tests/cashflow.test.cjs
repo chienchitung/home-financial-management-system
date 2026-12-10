@@ -6,7 +6,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'cashflow-unit-'));
 execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/cashflow.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
-const {summarizeCashflow,demoCashflow,monthIncome}=require(path.join(temporary,'cashflow.js'));
+const {summarizeCashflow}=require(path.join(temporary,'cashflow.js'));
 test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
 const row=(month,fields={})=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:30000,oneoffSpend:0,invested:0,complete:true,...fields});
 
@@ -27,10 +27,4 @@ test('no complete month gives no summary; limit keeps the latest months',()=>{
   const months=Array.from({length:15},(_,i)=>row(`2025-${String(i%12+1).padStart(2,'0')}`.replace(/^2025-(\d+)$/,(m,n)=>i<12?m:`2026-${n}`)));
   const summary=summarizeCashflow({available:true,months,oneoff:[]});
   assert.equal(summary.months.length,12);assert.equal(summary.through,'2026-03');
-});
-
-test('demo data is fictional, twelve months, latest one incomplete',()=>{
-  const data=demoCashflow('2026-11');
-  assert.equal(data.months.length,12);assert.equal(data.months.at(-1).month,'2026-11');assert.equal(data.months.at(-1).complete,false);
-  assert.ok(data.months.every(m=>monthIncome(m)>0));
 });

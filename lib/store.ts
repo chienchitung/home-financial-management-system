@@ -1,22 +1,25 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { paperSamples, type Draft, type Ledger, type Schedule, type Snapshot } from './model';
+import { type Draft, type Ledger, type Schedule, type Snapshot } from './model';
 import { checklist, isExpected, shiftMonth, summarize, taipeiToday } from './summary';
 
-export const directory = process.env.DEMO_DATA_DIR || join(process.cwd(), '.demo-data');
+/** Local storage for running the app on one computer without a database. */
+export const directory = process.env.LEDGER_DATA_DIR || join(process.cwd(), '.ledger-data');
 const path = join(directory, 'ledger.json');
 const month = taipeiToday().slice(0, 7);
-const seed: Snapshot = {
-  month, salary: 68000, synced: false, drafts: [], schedules: [],
-  bills: [{ id: 'water', title: '臺北自來水', month, due: month + '-16', amount: 220, source: 'paper' }],
-  entries: [],
-};
+
+/** A new ledger starts empty; the default salary is private configuration, never in source. */
+export function emptyLedger(env: Record<string, string | undefined> = process.env): Snapshot {
+  const salary = Number(env.LEDGER_DEFAULT_SALARY ?? 0);
+  return { month: taipeiToday().slice(0, 7), salary: Number.isSafeInteger(salary) && salary >= 0 ? salary : 0,
+    synced: false, drafts: [], bills: [], entries: [], schedules: [] };
+}
 export function read(): Snapshot {
   try { return JSON.parse(readFileSync(path, 'utf8')); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return structuredClone(seed);
+    return emptyLedger();
   }
 }
 function save(data: Snapshot) {
@@ -56,7 +59,6 @@ function billFields(data: Snapshot, input: Record<string, unknown>, bill: Draft)
 }
 export type ApplyOptions = { attachmentExists: (id: string) => boolean };
 const fileAttachmentExists = (id: string) => existsSync(join(directory, 'attachments', id + '.json'));
-export const freshLedger = (): Snapshot => structuredClone(seed);
 
 /** Local JSON storage: read, apply and save in one step. */
 export function mutate(input: Record<string, unknown>) {
@@ -94,13 +96,12 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
         autoDebit: input.autoDebit === true, coveredByCard: input.source === 'paper' && input.coveredByCard === true });
       reopen(data, oldMonth, draft.month); break;
     }
-    case 'paper': {
-      const sample = paperSamples.find(item => item.title === input.title);
-      requireValue(sample, '請選擇紙本樣本。');
+    case 'photo_draft': {
+      // A photographed bill becomes a blank draft beside its photo; the user types what it says.
       requireValue(validMonth(input.month), '請選擇月份。');
-      const attachmentId = typeof input.attachmentId === 'string' ? input.attachmentId : undefined;
-      if (attachmentId) requireValue(/^[a-f0-9-]{36}$/.test(attachmentId) && options.attachmentExists(attachmentId), '照片不存在，請重新上傳。');
-      data.drafts.push({ ...sample, id: randomUUID(), month: input.month, due: input.month + '-24', source: 'paper', attachmentId });
+      const attachmentId = input.attachmentId;
+      requireValue(typeof attachmentId === 'string' && /^[a-f0-9-]{36}$/.test(attachmentId) && options.attachmentExists(attachmentId), '照片不存在，請重新上傳。');
+      data.drafts.push({ id: randomUUID(), title: '', month: input.month, due: '', amount: 0, source: 'paper', manual: true, amountUnfilled: true, attachmentId });
       reopen(data, input.month);
       break;
     }
@@ -115,12 +116,6 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
       reopen(data, input.month);
       break;
     }
-    case 'sync':
-      if (!data.synced) {
-        data.drafts.push({id:'card-demo',title:'台新信用卡（示範）',month,due:month+'-25',amount:1680,source:'card'});
-        data.synced = true; reopen(data, month);
-      }
-      break;
     case 'confirm': {
       const draft = data.drafts.find(item => item.id === input.id);
       requireValue(draft, '草稿已確認或不存在。');
@@ -209,7 +204,7 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
       apply(data, { action: 'investment', month: input.month, amount: input.amount, dividends: input.dividends }, options);
       break;
     }
-    case 'reset': return freshLedger();
+    case 'reset': return emptyLedger();
     default: throw new LedgerError('無法識別此操作。');
   }
   return data;

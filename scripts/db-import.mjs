@@ -1,4 +1,4 @@
-// Copies the local demo ledger (ledger.json + attachments) into Postgres/Neon.
+// Copies the local ledger (ledger.json + attachments) into Postgres/Neon.
 // Usage: npm run db:import [-- --force]  (reads DATABASE_URL / LEDGER_ID from the environment, .env or .env.local)
 // Without --force it refuses to overwrite a ledger that already has changes.
 // Writes the normalized tables (v0.27); amounts are stored as integer cents.
@@ -10,7 +10,7 @@ import { SCHEMA_SQL } from '../lib/db-schema.ts';
 const url = process.env.DATABASE_URL;
 if (!url) { console.error('請先在 .env.local 或環境變數設定 DATABASE_URL。'); process.exit(1); }
 const force = process.argv.includes('--force');
-const directory = process.env.DEMO_DATA_DIR || join(process.cwd(), '.demo-data');
+const directory = process.env.LEDGER_DATA_DIR || join(process.cwd(), '.ledger-data');
 const ledgerId = process.env.LEDGER_ID?.trim() || 'household';
 const source = join(directory, 'ledger.json');
 if (!existsSync(source)) { console.error(`找不到 ${source}。`); process.exit(1); }

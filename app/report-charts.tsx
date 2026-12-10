@@ -75,12 +75,12 @@ export function MonthlyTrend({ month, totals, onMonth }: TrendProps) {
         <svg className="trend-plot" viewBox={`0 0 ${width} 288`} role="img" aria-labelledby={`${id}-chart-title ${id}-description`}>
           <title id={`${id}-chart-title`}>{year} 年{expenseOnly ? '每月支出' : '收入、帳單與股票投入'}折線圖</title>
           <desc id={`${id}-description`}>橫軸為月份，縱軸為新臺幣金額，從零開始。空白月份尚無紀錄，折線不跨越空白月份。精確數字可點選月份或展開下方每月數字查看。</desc>
-          <rect x={left + column * Math.max(0, months.indexOf(month))} y={top - 8} width={column} height={bottom - top + 16} rx="8" fill="#edf5f0"/>
+          <rect x={left + column * Math.max(0, months.indexOf(month))} y={top - 8} width={column} height={bottom - top + 16} rx="8" fill="#eef5f1"/>
           {[0, 1, 2, 3, 4].map(index => <g key={index}>
             <line x1={left} y1={y(step * index)} x2={width - 20} y2={y(step * index)} stroke={index ? '#e5ece7' : '#b6c8bd'} strokeDasharray={index ? '3 5' : undefined}/>
           </g>)}
           {series.map(kind => {
-            const color = kind === 'income' ? '#267456' : kind === 'investment' ? '#426ba0' : '#a15b32';
+            const color = kind === 'income' ? '#1f7a55' : kind === 'investment' ? '#3d6aa3' : '#b04a32';
             const path = months.map((key, index) => known(key, kind)
               ? `${index > 0 && known(months[index - 1], kind) ? 'L' : 'M'} ${x(index)} ${y(totals[key][kind])}` : '').join(' ');
             return <g key={kind}>
@@ -101,7 +101,7 @@ export function MonthlyTrend({ month, totals, onMonth }: TrendProps) {
           </button>)}
         </div>
         <svg className="trend-axis" viewBox="0 0 64 288" aria-hidden="true">
-          <rect width="64" height="288" fill="white"/>
+          <rect width="64" height="288" fill="#fff"/>
           {[0, 1, 2, 3, 4].map(index => <text key={index} x={left - 12} y={y(step * index) + 4} textAnchor="end" className="axis-label">{format.format(step * index)}</text>)}
         </svg>
       </div>
@@ -116,7 +116,7 @@ export function MonthlyTrend({ month, totals, onMonth }: TrendProps) {
     </div>
     <p className="chart-note">未填寫的金額不畫線；帳單未收齊時，支出只含已收到的部分。</p>
     <details className="trend-table"><summary>查看每月數字</summary>
-      <div className="table-scroll"><table>
+      <div className="table-scroll"><table className="data-table">
         <caption>{months[0]} 至 {months[months.length - 1]}，金額單位：新臺幣</caption>
         <thead><tr><th scope="col">月份</th><th scope="col">收入</th><th scope="col">支出</th><th scope="col">股票投入</th><th scope="col">本月預計剩餘</th></tr></thead>
         <tbody>{months.map(key => <tr key={key} aria-current={key === month ? 'date' : undefined}>

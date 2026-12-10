@@ -88,12 +88,12 @@ test('attachments round-trip and stay scoped to their ledger',{skip},async()=>{
   assert.equal(file.type,'image/png');assert.ok(Buffer.from(file.bytes).equals(bytes));
   await assert.rejects(repo.storeAttachment(new File(['x'],'a.txt',{type:'text/plain'})),store.LedgerError);
   const month=(await repo.loadLedger()).month;
-  const ledger=await repo.runAction({action:'paper',title:'中華電信',month,attachmentId:id});
+  const ledger=await repo.runAction({action:'photo_draft',month,attachmentId:id});
   assert.equal(ledger.drafts.at(-1).attachmentId,id);
   process.env.LEDGER_ID='other';
   try{
     await assert.rejects(repo.loadAttachment(id),/找不到原檔/);
-    await assert.rejects(repo.runAction({action:'paper',title:'中華電信',month,attachmentId:id}),/照片不存在/);
+    await assert.rejects(repo.runAction({action:'photo_draft',month,attachmentId:id}),/照片不存在/);
   }finally{process.env.LEDGER_ID='unit';}
 });
 
@@ -103,7 +103,7 @@ test('import script copies a local ledger and photos, and will not overwrite wit
   fs.mkdirSync(path.join(dir,'attachments'));
   fs.writeFileSync(path.join(dir,'attachments',id),'photo');fs.writeFileSync(path.join(dir,'attachments',id+'.json'),JSON.stringify({name:'a.png',type:'image/png'}));
   fs.writeFileSync(path.join(dir,'ledger.json'),JSON.stringify({month:'2026-11',salary:1,synced:false,entries:[],drafts:[],bills:[{id:'b',title:'電費',month:'2026-11',due:'2026-11-20',amount:900,source:'paper',attachmentId:id}]}));
-  const run=(...args)=>execFileSync(process.execPath,['scripts/db-import.mjs',...args],{env:{...process.env,DEMO_DATA_DIR:dir,LEDGER_ID:'imported'},encoding:'utf8',stdio:'pipe'});
+  const run=(...args)=>execFileSync(process.execPath,['scripts/db-import.mjs',...args],{env:{...process.env,LEDGER_DATA_DIR:dir,LEDGER_ID:'imported'},encoding:'utf8',stdio:'pipe'});
   try{
     assert.match(run(),/1 份帳單、0 份草稿、1 張照片/);
     process.env.LEDGER_ID='imported';

@@ -17,11 +17,11 @@ export default defineConfig({
     ...(database ? [{ name: 'desktop-postgres', testMatch: 'ledger.spec.ts', use: { baseURL: 'http://127.0.0.1:3103', viewport: { width: 1280, height: 900 } } }] : []),
   ],
   webServer: [
-    // Local demo mode: no sign-in configured.
-    { command: 'npm run start -- --port 3101', url: 'http://127.0.0.1:3101/api/demo', reuseExistingServer: false, env: { DEMO_DATA_DIR: dataDir } },
+    // Local storage, no sign-in. Tests may erase this throwaway ledger and assume a 68,000 default salary.
+    { command: 'npm run start -- --port 3101', url: 'http://127.0.0.1:3101/api/ledger', reuseExistingServer: false, env: { LEDGER_DATA_DIR: dataDir, LEDGER_ALLOW_RESET: '1', LEDGER_DEFAULT_SALARY: '68000' } },
     // Google sign-in mode with test-only credentials; Google itself is never contacted.
-    { command: `npm run start -- --port ${AUTH_PORT}`, url: `http://127.0.0.1:${AUTH_PORT}/login`, reuseExistingServer: false, env: { DEMO_DATA_DIR: authDataDir, ...AUTH_ENV } },
-    ...(database ? [{ command: 'npm run start -- --port 3103', url: 'http://127.0.0.1:3103/api/demo', reuseExistingServer: false,
-      env: { DATABASE_URL: database, LEDGER_ID: ledgerId, LEDGER_ALLOW_RESET: '1' } }] : []),
+    { command: `npm run start -- --port ${AUTH_PORT}`, url: `http://127.0.0.1:${AUTH_PORT}/login`, reuseExistingServer: false, env: { LEDGER_DATA_DIR: authDataDir, ...AUTH_ENV } },
+    ...(database ? [{ command: 'npm run start -- --port 3103', url: 'http://127.0.0.1:3103/api/ledger', reuseExistingServer: false,
+      env: { DATABASE_URL: database, LEDGER_ID: ledgerId, LEDGER_ALLOW_RESET: '1', LEDGER_DEFAULT_SALARY: '68000' } }] : []),
   ],
 });

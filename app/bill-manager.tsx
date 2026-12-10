@@ -2,6 +2,10 @@ import { useRef, useEffect, useState } from 'react';
 import { TrackedForm, useFormSafety } from './form-safety';
 import type { Bill, Draft, Ledger, Schedule, SendAction } from '../lib/model';
 import { checklist, isExpected, money, taipeiToday } from '../lib/summary';
+import { Icon } from './icons';
+
+const SourceIcon = ({ source }: { source: Draft['source'] }) =>
+  <span className={'record-icon '+source} aria-hidden="true"><Icon name={source==='card'?'card':source==='bank'?'bank':'paper'}/></span>;
 
 export function BillEditor({ record, data, editing, busy, send, close }: {
   record: Draft; data: Ledger; editing: boolean; busy: boolean; send: SendAction; close: () => void;
@@ -15,21 +19,23 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
   const [scheduleId, setScheduleId] = useState(record.scheduleId ?? '');
   useEffect(() => { heading.current?.focus(); }, []);
   const original = record.original ?? record;
+  // A photo, or values first read from an imported statement, are worth showing beside the form.
+  const hasSource = !!record.attachmentId || (!record.manual && !record.scheduleId);
   function fields(form: FormData) { return { id: record.id, title: form.get("title"), source, month: selectedMonth,
     amount: String(form.get("amount") ?? "").trim() === "" ? null : Number(form.get("amount")), due: form.get("due"), scheduleId,
     autoDebit: form.get("autoDebit") === "on", coveredByCard: form.get("coveredByCard") === "on" }; }
   return <section ref={editor} className="panel review" aria-label={editing ? '修改帳單' : '核對草稿'}>
     <div className="section-title"><h2 ref={heading} tabIndex={-1}>{editing ? '修改' : '核對'} {record.title || '新帳單'}</h2><button disabled={busy} onClick={() => guard(close, editor.current?.querySelector('form'))}>{editing ? '關閉' : '返回清單'}</button></div>
-    <div className="review-grid">
-      <div className="source">
+    <div className={'review-grid'+(hasSource?'':' single')}>
+      {hasSource&&<div className="source">
         <h3>原始來源</h3>
         {record.attachmentId ? <>
           {!previewFailed && <img src={'/api/attachments/'+record.attachmentId} alt="原始帳單照片" onError={() => setPreviewFailed(true)}/>}
           {previewFailed && <p>此格式無法直接預覽，可下載原檔查看。</p>}
           <a href={'/api/attachments/'+record.attachmentId} target="_blank" rel="noreferrer">開啟／下載原始照片</a>
-        </> : <p>{record.manual?'這是手動填寫的帳單，沒有附上原檔。':'此筆沒有留存原檔。以下為初次帶入的欄位。'}</p>}
+        </> : <p>此筆沒有留存原檔。以下為初次帶入的欄位。</p>}
         {!record.manual&&<p>初次帶入：{original.title} · {original.month} · {money(original.amount)} · 期限 {original.due || '未提供'}</p>}
-      </div>
+      </div>}
       {record.source === 'bank' ? <div><p>存款對帳單只供核對，不計入帳單支出。</p>{record.rows?.map(row=><p key={row.id}>{row.date} · {row.label} · {money(row.amount)}</p>)}</div> :
       <TrackedForm onSave={async form => !!await send(editing ? 'edit_bill' : 'confirm', fields(form),
         editing ? '已更新帳單，請重新確認本月是否完整。' : '帳單已儲存。')} onSaved={close}>
@@ -42,7 +48,7 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
         <label>繳費期限<input name="due" type="date" required defaultValue={record.due}/></label>
         <label className="check-label"><input name="autoDebit" type="checkbox" defaultChecked={record.autoDebit}/>自動扣款</label>
         {source==='paper' && <label className="check-label"><input name="coveredByCard" type="checkbox" defaultChecked={record.coveredByCard}/>由信用卡代繳（含於卡費，不另計支出）</label>}
-        <button className="primary" disabled={busy}>{editing ? '儲存修改' : '儲存到帳本'}</button>
+        <div className="form-actions"><button className="primary" disabled={busy}>{editing ? '儲存修改' : '儲存到帳本'}</button>
         {editing && <button type="button" className="danger-text" disabled={busy} onClick={async()=>{
           if (window.confirm('移除後不再計入支出，仍可從已移除清單恢復。')) if(await send('void_bill',{id:record.id},'已移除帳單，可在已移除清單恢復。')) close();
         }}>移除此帳單</button>}
@@ -53,7 +59,7 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
           if (window.confirm('確定刪除這份草稿？尚未列入支出，刪除後需重新新增。')) {
             if (await send('delete_draft', { id: record.id }, '已刪除草稿。')) close();
           }
-        }}>刪除草稿</button></>}
+        }}>刪除草稿</button></>}</div>
       </TrackedForm>}
     </div>
   </section>;
@@ -72,7 +78,8 @@ export function BillList({ bills, busy, send, edit, showMonth }: { bills: Bill[]
   const { guard } = useFormSafety();
   const today = taipeiToday();
   return <>{bills.map(bill=>{ const status = billStatus(bill, today); return <div className={'record status-'+status.tone} key={bill.id}>
-    <div><button type="button" className="row-link" title="查看或修改" disabled={busy} onClick={()=>edit(bill)}>{bill.title}</button>
+    <SourceIcon source={bill.source}/>
+    <div className="record-main"><button type="button" className="row-link" title="查看或修改" disabled={busy} onClick={()=>edit(bill)}>{bill.title}</button>
       <small><Parts items={[showMonth?bill.month:'', bill.paidOn?'已繳 '+bill.paidOn:'期限 '+bill.due, bill.autoDebit&&!bill.paidOn?'自動扣款':'']}/></small></div>
     <span className={'badge '+status.tone}>{status.label}</span>
     <strong>{money(bill.amount)}</strong>
@@ -96,8 +103,9 @@ export function MonthBills({ data, month, busy, send, openDraft, editBill }: {
     {data.schedules?.length ? '本月沒有排定的固定帳單。' : '本月還沒有帳單。按「新增帳單」開始，或先設定固定帳單，系統會提醒缺漏。'}
   </p>;
   return <div className="bill-rows">
-    {notReceived.map(item=><div className="record" id={'schedule-'+item.id} key={'schedule-'+item.id}>
-      <div><b>{item.title}</b><small>每期 {item.dueDay} 日</small></div>
+    {notReceived.map(item=><div className="record status-waiting" id={'schedule-'+item.id} key={'schedule-'+item.id}>
+      <SourceIcon source={item.source}/>
+      <div className="record-main"><b>{item.title}</b><small>每期 {item.dueDay} 日</small></div>
       <span className="badge muted">尚未收到</span>
       <div className="record-actions"><button disabled={busy} onClick={async()=>{
         const result=await send('schedule_draft',{id:item.id,month},'已建立待核對帳單，請填入實際金額。');
@@ -112,7 +120,8 @@ export function MonthBills({ data, month, busy, send, openDraft, editBill }: {
 export function DraftRow({ draft, busy, open, showMonth }: { draft: Draft; busy: boolean; open: ()=>void; showMonth?: boolean }) {
   const bank = draft.source==='bank';
   return <div className={bank ? 'record' : 'record status-pending'} id={'draft-'+draft.id}>
-    <div><button type="button" className="row-link" disabled={busy} onClick={open}>{draft.title || '未命名帳單'}</button>
+    <SourceIcon source={draft.source}/>
+    <div className="record-main"><button type="button" className="row-link" disabled={busy} onClick={open}>{draft.title || '未命名帳單'}</button>
       <small><Parts items={[showMonth?draft.month:'', bank?'存款對帳單，僅供查閱':draft.due?'期限 '+draft.due:'']}/></small></div>
     {!bank&&<span className="badge pending">待核對</span>}
     {!bank&&!draft.amountUnfilled&&draft.amount>0&&<strong>{money(draft.amount)}</strong>}
@@ -129,7 +138,7 @@ export function ScheduleSettings({ data, month, busy, send, next, close }: { dat
   return <section ref={settings} id="fixed-settings" className="panel" aria-label="固定帳單設定">
     <div className="section-title"><h2 tabIndex={-1}>固定帳單設定（{data.schedules?.length ?? 0} 項）</h2><button disabled={busy} onClick={()=>guard(close,settings.current?.querySelector('form'))}>關閉設定</button></div>
     <p>用來提醒每月缺哪些帳單，不會自動產生支出。</p>
-    {(data.schedules??[]).map(item=><div className="record compact" key={item.id}><div><b>{item.title}</b><small>{item.interval===1?'每月':item.interval===2?'每兩月':'每年'} · {item.startMonth} 起{item.endMonth?'，至 '+item.endMonth:''} · 每期 {item.dueDay} 日</small></div><button disabled={busy} onClick={()=>guard(()=>{setEditing(item);setSaved(false);},settings.current?.querySelector("form"))}>修改週期</button></div>)}
+    {(data.schedules??[]).map(item=><div className="record compact" key={item.id}><SourceIcon source={item.source}/><div className="record-main"><b>{item.title}</b><small>{item.interval===1?'每月':item.interval===2?'每兩月':'每年'} · {item.startMonth} 起{item.endMonth?'，至 '+item.endMonth:''} · 每期 {item.dueDay} 日</small></div><button disabled={busy} onClick={()=>guard(()=>{setEditing(item);setSaved(false);},settings.current?.querySelector("form"))}>修改週期</button></div>)}
     <TrackedForm className="settings-form" key={editing?.id??formVersion} onSave={async form =>
       !!await send('schedule',{id:editing?.id,title:form.get('title'),source:form.get('source'),startMonth:form.get('startMonth'),endMonth:form.get('endMonth'),interval:Number(form.get('interval')),dueDay:Number(form.get('dueDay')),autoDebit:form.get('autoDebit')==='on',coveredByCard:form.get('coveredByCard')==='on'},'已儲存固定清單。')}
       onSaved={()=>{setEditing(undefined);setFormVersion(value=>value+1);setSaved(true);requestAnimationFrame(()=>settings.current?.querySelector(".saved-next")?.scrollIntoView({block:"nearest"}));}}>

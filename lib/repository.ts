@@ -3,14 +3,14 @@ import { Pool, type PoolClient } from 'pg';
 import type { Bill, Draft, Entry, Schedule, Snapshot } from './model';
 import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
-import { apply, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
+import { apply, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
 import { shiftMonth, taipeiToday } from './summary';
-import { demoCashflow, type CashflowData } from './cashflow';
+import type { CashflowData } from './cashflow';
 
 /**
  * Storage selection:
  * - "postgres": DATABASE_URL is set (Neon in production, any Postgres locally).
- * - "file": local JSON under DEMO_DATA_DIR / .demo-data (local demo only).
+ * - "file": local JSON under LEDGER_DATA_DIR / .ledger-data (one computer, no database).
  * - "unavailable": on Vercel without DATABASE_URL; local files are not durable there.
  */
 export type StorageMode = 'postgres' | 'file' | 'unavailable';
@@ -21,15 +21,9 @@ export function storageMode(env: Record<string, string | undefined> = process.en
 export class StorageUnavailable extends Error { constructor() { super('尚未設定資料庫，暫時無法讀取帳本。'); } }
 
 const ledgerId = () => process.env.LEDGER_ID?.trim() || 'household';
-/** Destructive demo reset is always allowed on local files, but only by explicit opt-in on a database. */
-export const resetAllowed = () => storageMode() === 'file' || process.env.LEDGER_ALLOW_RESET === '1';
-
-/** A real household starts empty; the default salary is private configuration, never in source. */
-export function emptyLedger(env: Record<string, string | undefined> = process.env): Snapshot {
-  const salary = Number(env.LEDGER_DEFAULT_SALARY ?? 0);
-  return { month: taipeiToday().slice(0, 7), salary: Number.isSafeInteger(salary) && salary >= 0 ? salary : 0,
-    synced: false, drafts: [], bills: [], entries: [], schedules: [] };
-}
+/** Erasing a ledger is for automated tests only and must be switched on explicitly. */
+export const resetAllowed = () => process.env.LEDGER_ALLOW_RESET === '1';
+export { emptyLedger };
 
 /** When LEDGER_DEFAULT_SALARY is set it is authoritative, so it can be configured after the ledger exists. */
 function withConfiguredSalary(data: Snapshot) {
@@ -373,7 +367,8 @@ export async function loadLedger() {
 export async function loadCashflow(): Promise<CashflowData> {
   const mode = storageMode();
   if (mode === 'unavailable') throw new StorageUnavailable();
-  if (mode === 'file') return demoCashflow(shiftMonth(taipeiToday().slice(0, 7), -1));
+  // Statements are only imported into the database; local files have none.
+  if (mode === 'file') return { available: false, months: [], oneoff: [] };
   const exists = await pool().query<{ monthly: string | null; oneoff: string | null }>(
     "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };

@@ -13,10 +13,10 @@ test('signed-out visitors are sent to the Google sign-in page and APIs refuse th
   await page.goto(AUTH_BASE + '/');
   await expect(page).toHaveURL(AUTH_BASE + '/login');
   await expect(page.getByRole('heading', { name: '登入帳本' })).toBeVisible();
-  for (const path of ['/api/demo', '/api/attachments/00000000-0000-0000-0000-000000000000']) {
+  for (const path of ['/api/ledger', '/api/attachments/00000000-0000-0000-0000-000000000000']) {
     expect((await request.get(AUTH_BASE + path)).status()).toBe(401);
   }
-  expect((await request.post(AUTH_BASE + '/api/demo', { data: { action: 'reset' } })).status()).toBe(401);
+  expect((await request.post(AUTH_BASE + '/api/ledger', { data: { action: 'reset' } })).status()).toBe(401);
 
   await expect(page.getByRole('link', { name: '使用 Google 帳號登入' })).toHaveAttribute('href', '/api/auth/login');
   const start = await request.get(AUTH_BASE + '/api/auth/login', { maxRedirects: 0 });
@@ -40,13 +40,14 @@ test('allow-listed session opens the ledger and can sign out', async ({ page, co
   await context.addCookies([cookie(session('owner@example.com'))]);
   await page.goto(AUTH_BASE + '/');
   await expect(page.getByRole('heading', { name: '收支概況', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: '平均每月收支' })).toBeVisible();
+  // Statements are imported into the database only; local storage shows the empty state.
+  await expect(page.getByRole('region', { name: '收支概況' })).toContainText('還沒有對帳單資料');
   await page.goto(AUTH_BASE + '/login');
   await expect(page).toHaveURL(AUTH_BASE + '/');
   await page.getByRole('button', { name: '登出' }).click();
   await expect(page).toHaveURL(/\/login\?signedOut=1$/);
   await expect(page.locator('.login-card').getByRole('status')).toContainText('已登出');
-  expect((await page.request.get(AUTH_BASE + '/api/demo')).status()).toBe(401);
+  expect((await page.request.get(AUTH_BASE + '/api/ledger')).status()).toBe(401);
 });
 
 test('accounts not on the list, forged and expired cookies are rejected', async ({ page, context }) => {

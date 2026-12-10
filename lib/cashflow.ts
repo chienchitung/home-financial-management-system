@@ -73,19 +73,3 @@ export function summarizeCashflow(data: CashflowData, limit = 12): CashflowSumma
     onetimeIncome: sum(row => row.onetimeIncome),
   };
 }
-
-/** Fictional figures for the local demo, so the overview can be tried without a database. */
-export function demoCashflow(through: string): CashflowData {
-  const months: CashflowMonth[] = [];
-  const [year, month] = through.split('-').map(Number);
-  for (let index = 11; index >= 0; index--) {
-    const serial = year * 12 + month - 1 - index;
-    const key = `${Math.floor(serial / 12)}-${String(serial % 12 + 1).padStart(2, '0')}`;
-    const wave = [3, -2, 5, 0, -4, 2, 6, -1, 1, -3, 4, 0][serial % 12];
-    months.push({ month: key, salary: 52000 + (serial % 12 === 0 ? 40000 : 0), otherIncome: 800 + wave * 120, investIncome: serial % 3 === 0 ? 6200 : 1800,
-      onetimeIncome: 0, dailySpend: 31000 + wave * 1500, oneoffSpend: serial % 12 === 5 ? 48000 : serial % 12 === 7 ? 16000 : 0,
-      invested: 12000 + wave * 500, complete: index > 0 });
-  }
-  const oneoff = months.filter(row => row.oneoffSpend).map(row => ({ month: row.month, label: row.oneoffSpend > 20000 ? '家具家電' : '旅遊', amount: row.oneoffSpend }));
-  return { available: true, months, oneoff };
-}
