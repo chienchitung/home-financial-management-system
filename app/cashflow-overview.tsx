@@ -110,8 +110,9 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
   /** The month under the pointer, or tapped/focused on touch and keyboard. */
   const [active, setActive] = useState<number | null>(null);
   const height = 244, top = 26, bottom = 218, left = 44, right = 34;
-  // Fit every month on screen; only very long periods scroll sideways.
-  const slot = Math.min(76, Math.max(22, (available - left - right) / months.length));
+  // Fill the width exactly: the chart is drawn at 1:1, so the hover areas (HTML, in pixels)
+  // line up with the bars (SVG). Only very long periods scroll sideways.
+  const slot = Math.max(22, (available - left - right) / months.length);
   const narrow = slot < 44;
   const width = left + slot * months.length + right;
   // Scale to the everyday figures; a renovation month would otherwise flatten every other bar.
@@ -121,7 +122,7 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
   const step = Math.ceil(max / 4 / magnitude) * magnitude;
   const ceiling = step * 4;
   const y = (value: number) => bottom - Math.min(ceiling, Math.max(0, value)) / ceiling * (bottom - top);
-  const bar = Math.min(20, Math.max(7, (slot - 12) / 2));
+  const bar = Math.min(26, Math.max(7, (slot - 12) / 2));
   const end = left + slot * months.length;
   // Keep the two "平均" labels apart when the averages are close.
   const gap = y(daily) - y(income);

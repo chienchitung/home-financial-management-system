@@ -248,7 +248,8 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .legend .oneoff::before { background: var(--oneoff); }
 .legend .avg::before { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--ink-3); vertical-align: 3px; }
 .bars-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
-.bars { display: block; min-width: 100%; height: auto; }
+/* Never scale the SVG with CSS: its width/height attributes match the hover overlay. */
+.bars { display: block; flex: none; }
 .bars text { font-size: 12px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
 .bars line.grid { stroke: #e9ede9; }
 .bars line.axis { stroke: var(--line-strong); }

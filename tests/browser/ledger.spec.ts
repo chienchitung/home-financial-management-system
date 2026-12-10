@@ -228,7 +228,17 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   await page.goto('/');
   const hits=page.getByRole('group',{name:'每月金額，移到或點選月份查看'}).getByRole('button');
   await expect(hits).toHaveCount(6);
-  if (info.project.name==='mobile') await hits.nth(4).tap(); else await hits.nth(4).hover();
+  // Point at the drawn bar itself, not the hover area: the two must line up at every width.
+  await page.locator('.bars-wrap').scrollIntoViewIfNeeded();
+  for (const [index,selector] of [[4,'rect.income'],[2,'rect.daily'],[5,'rect.daily']] as const) {
+    const bar=(await page.locator('.bars '+selector).nth(index).boundingBox())!;
+    if (info.project.name==='mobile') await page.touchscreen.tap(bar.x+bar.width/2,bar.y+bar.height-3);
+    else await page.mouse.move(bar.x+bar.width/2,bar.y+bar.height-3);
+    await expect(page.getByRole('tooltip').locator('b')).toHaveText(`2026 年 ${index+1} 月`);
+  }
+  const bar=(await page.locator('.bars rect.income').nth(4).boundingBox())!;
+  if (info.project.name==='mobile') await page.touchscreen.tap(bar.x+bar.width/2,bar.y+bar.height-3);
+  else await page.mouse.move(bar.x+bar.width/2,bar.y+bar.height-3);
   const tip=page.getByRole('tooltip');
   await expect(tip).toContainText('2026 年 5 月');
   await expect(tip).toContainText('NT$ 60,000');await expect(tip).toContainText('NT$ 34,000');
@@ -238,4 +248,6 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   if (info.project.name!=='mobile') { await page.mouse.move(0,0); await expect(tip).toHaveCount(0); }
   await hits.nth(1).focus();await expect(tip).toContainText('2026 年 2 月');await expect(tip).toContainText('NT$ 65,000');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+  const svg=await page.locator('svg.bars').evaluate(el=>[Math.round(el.getBoundingClientRect().width),Number(el.getAttribute('width'))]);
+  expect(svg[0]).toBe(Math.round(svg[1]));
 });
