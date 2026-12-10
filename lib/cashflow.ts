@@ -22,7 +22,7 @@ export type CashflowMonth = {
   complete: boolean;
 };
 export type OneoffItem = { month: string; label: string; amount: number };
-export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[] };
+export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[] };
 
 export type Range = { average: number; min: number; max: number };
 export type CashflowSummary = {
@@ -38,7 +38,9 @@ export type CashflowSummary = {
   oneoffTotal: number;
   oneoffGroups: { label: string; amount: number }[];
   investedTotal: number;
+  /** Bonuses, refunds and other income that does not recur every month. */
   onetimeIncome: number;
+  onetimeIncomeGroups: { label: string; amount: number }[];
 };
 
 export const monthIncome = (row: CashflowMonth) => row.salary + row.otherIncome + row.investIncome;
@@ -54,11 +56,14 @@ export function summarizeCashflow(data: CashflowData, limit = 12): CashflowSumma
   if (!months.length) return undefined;
   const from = months[0].month;
   const through = months[months.length - 1].month;
-  const groups = new Map<string, number>();
-  for (const item of data.oneoff) {
-    if (item.month < from || item.month > through) continue;
-    groups.set(item.label || '其他', (groups.get(item.label || '其他') ?? 0) + item.amount);
-  }
+  const group = (items: OneoffItem[]) => {
+    const groups = new Map<string, number>();
+    for (const item of items) {
+      if (item.month < from || item.month > through) continue;
+      groups.set(item.label || '其他', (groups.get(item.label || '其他') ?? 0) + item.amount);
+    }
+    return [...groups].map(([label, amount]) => ({ label, amount })).filter(entry => entry.amount !== 0).sort((a, b) => b.amount - a.amount);
+  };
   const sum = (pick: (row: CashflowMonth) => number) => months.reduce((total, row) => total + pick(row), 0);
   return {
     months, from, through,
@@ -68,8 +73,9 @@ export function summarizeCashflow(data: CashflowData, limit = 12): CashflowSumma
     daily: range(months.map(row => row.dailySpend)),
     surplus: range(months.map(row => monthIncome(row) - row.dailySpend)),
     oneoffTotal: sum(row => row.oneoffSpend),
-    oneoffGroups: [...groups].map(([label, amount]) => ({ label, amount })).filter(group => group.amount !== 0).sort((a, b) => b.amount - a.amount),
+    oneoffGroups: group(data.oneoff),
     investedTotal: sum(row => row.invested),
     onetimeIncome: sum(row => row.onetimeIncome),
+    onetimeIncomeGroups: group(data.incomeOneoff ?? []),
   };
 }

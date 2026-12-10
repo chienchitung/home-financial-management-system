@@ -29,6 +29,7 @@
   --expense: #b04a32;
   --expense-soft: #fbece7;
   --oneoff: #eab5a4;
+  --onetime: #9fd1b6;
   --invest: #3d6aa3;
   --warn: #7a4f0e;
   --warn-soft: #fbf0d9;
@@ -229,13 +230,15 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .figure-card small { font-size: var(--fs-sm); color: var(--ink-3); }
 .overview-empty { display: flex; gap: 16px; align-items: start; padding: 24px; }
 .overview-empty p { margin: 4px 0 0; color: var(--ink-2); }
-.overview-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.overview-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .figure { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
 .group-list li > div { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
 .group-list b { font-weight: 650; }
 .share { display: block; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .share > span { display: block; height: 100%; border-radius: inherit; background: var(--oneoff); }
+.group-list.income .share > span { background: var(--onetime); }
+.figure.income { color: var(--income); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 0; }
 .facts div { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); }
 .facts dt { color: var(--ink-2); font-size: var(--fs-sm); }
@@ -244,6 +247,7 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 14px 0 6px; padding: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .legend li::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
 .legend .income::before { background: var(--income); }
+.legend .onetime::before { background: var(--onetime); }
 .legend .daily::before { background: var(--expense); }
 .legend .oneoff::before { background: var(--oneoff); }
 .legend .avg::before { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--ink-3); vertical-align: 3px; }
@@ -256,9 +260,11 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .bars rect.income { fill: var(--income); }
 .bars rect.daily { fill: var(--expense); }
 .bars rect.oneoff { fill: var(--oneoff); }
+.bars rect.onetime { fill: var(--onetime); }
 .bars rect.hit { fill: transparent; }
 .bars rect.cut { fill: var(--surface); }
 .bars .cut-label { font-size: 11px; font-weight: 650; fill: var(--expense); }
+.bars .cut-label.income { fill: var(--income); }
 .bars .cut-label.narrow { font-size: 9.5px; letter-spacing: -.02em; }
 .bars .month.active rect.hit { fill: var(--surface-2); }
 .bars .month.active text:last-of-type { fill: var(--ink); font-weight: 650; }
@@ -279,6 +285,7 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .bar-tip dt { display: flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap; }
 .bar-tip dt::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--ink-3); }
 .bar-tip .income dt::before { background: var(--income); }
+.bar-tip .onetime dt::before { background: var(--onetime); }
 .bar-tip .daily dt::before { background: var(--expense); }
 .bar-tip .oneoff dt::before { background: var(--oneoff); }
 .bar-tip .total { margin-top: 3px; padding-top: 5px; border-top: 1px solid var(--line); }
@@ -487,6 +494,8 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   .bills-layout { grid-template-columns: minmax(0, 1fr); }
   .bills-side { grid-column: 1; grid-row: auto; position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .bills-main { grid-column: 1; grid-row: auto; }
+  .overview-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-split > :last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
   .summary-grid { grid-template-columns: 1fr; gap: 18px; }

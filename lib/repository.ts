@@ -369,13 +369,16 @@ export async function loadCashflow(): Promise<CashflowData> {
   if (mode === 'unavailable') throw new StorageUnavailable();
   // Statements are only imported into the database; local files have none.
   if (mode === 'file') return { available: false, months: [], oneoff: [] };
-  const exists = await pool().query<{ monthly: string | null; oneoff: string | null }>(
-    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff");
+  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null }>(
+    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
   const months = await pool().query(
     'SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete FROM cashflow_monthly ORDER BY month');
   const oneoff = exists.rows[0].oneoff
     ? await pool().query('SELECT month, label, amount FROM cashflow_oneoff ORDER BY month, label')
+    : { rows: [] };
+  const income = exists.rows[0].income
+    ? await pool().query('SELECT month, label, amount FROM cashflow_income_oneoff ORDER BY month, label')
     : { rows: [] };
   return {
     available: true,
@@ -383,6 +386,7 @@ export async function loadCashflow(): Promise<CashflowData> {
       investIncome: Number(row.invest_income), onetimeIncome: Number(row.onetime_income), dailySpend: Number(row.daily_spend),
       oneoffSpend: Number(row.oneoff_spend), invested: Number(row.invested), complete: row.complete === true })),
     oneoff: oneoff.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
+    incomeOneoff: income.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
   };
 }
 

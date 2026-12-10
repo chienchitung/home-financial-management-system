@@ -222,9 +222,10 @@ test('collapsing fixed-bill settings asks before dropping unsaved edits', async 
 
 test('overview chart shows a month\'s amounts on hover or tap', async ({ page }, info) => {
   // Fictional statement figures; the real ones live only in the database.
-  const months=Array.from({length:6},(_,i)=>({month:`2026-0${i+1}`,salary:60000,otherIncome:0,investIncome:i===1?5000:0,onetimeIncome:0,
+  const months=Array.from({length:6},(_,i)=>({month:`2026-0${i+1}`,salary:60000,otherIncome:0,investIncome:i===1?5000:0,onetimeIncome:i===0?50000:0,
     dailySpend:30000+i*1000,oneoffSpend:i===4?250000:0,invested:10000,complete:true}));
-  await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[{month:'2026-05',label:'家具家電',amount:250000}]}}));
+  await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[{month:'2026-05',label:'家具家電',amount:250000}],
+    incomeOneoff:[{month:'2026-01',label:'年終／獎金',amount:50000}]}}));
   await page.goto('/');
   const hits=page.getByRole('group',{name:'每月金額，移到或點選月份查看'}).getByRole('button');
   await expect(hits).toHaveCount(6);
@@ -247,6 +248,10 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   expect(box!.x).toBeGreaterThanOrEqual(chart!.x);expect(box!.x+box!.width).toBeLessThanOrEqual(chart!.x+chart!.width+1);
   if (info.project.name!=='mobile') { await page.mouse.move(0,0); await expect(tip).toHaveCount(0); }
   await hits.nth(1).focus();await expect(tip).toContainText('2026 年 2 月');await expect(tip).toContainText('NT$ 65,000');
+  await hits.nth(0).focus();await expect(tip.locator('.onetime')).toContainText('一次性收入NT$ 50,000');
+  await expect(tip.locator('.total')).toContainText('NT$ 80,000');
+  await expect(page.getByRole('region',{name:'一次性收入'})).toContainText('年終／獎金');
+  await expect(page.getByRole('region',{name:'平均每月收支'})).toContainText('經常性收入');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   const svg=await page.locator('svg.bars').evaluate(el=>[Math.round(el.getBoundingClientRect().width),Number(el.getAttribute('width'))]);
   expect(svg[0]).toBe(Math.round(svg[1]));

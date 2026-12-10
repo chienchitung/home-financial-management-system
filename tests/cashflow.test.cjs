@@ -28,3 +28,13 @@ test('no complete month gives no summary; limit keeps the latest months',()=>{
   const summary=summarizeCashflow({available:true,months,oneoff:[]});
   assert.equal(summary.months.length,12);assert.equal(summary.through,'2026-03');
 });
+
+test('one-time income is kept out of the regular income average and grouped by kind',()=>{
+  const data={available:true,months:[row('2026-01',{onetimeIncome:80000}),row('2026-02',{investIncome:2000}),row('2026-03',{complete:false,onetimeIncome:9000})],
+    oneoff:[],incomeOneoff:[{month:'2026-01',label:'年終／獎金',amount:70000},{month:'2026-01',label:'稿費',amount:10000},{month:'2026-03',label:'稿費',amount:9000}]};
+  const summary=summarizeCashflow(data);
+  assert.deepEqual(summary.income,{average:61000,min:60000,max:62000});
+  assert.equal(summary.onetimeIncome,80000);
+  assert.deepEqual(summary.onetimeIncomeGroups,[{label:'年終／獎金',amount:70000},{label:'稿費',amount:10000}]);
+  assert.deepEqual(summarizeCashflow({available:true,months:[row('2026-01')],oneoff:[]}).onetimeIncomeGroups,[]);
+});

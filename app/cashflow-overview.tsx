@@ -42,19 +42,27 @@ export function CashflowOverview() {
         {savingRate > 0 && <span className="saving-rate"><b>{percent(savingRate)}</b>儲蓄率</span>}
       </div>
       <div className="summary-grid">
-        <Figure tone="income" icon="income" title="收入" range={summary.income} scale={scale}
-          note={`薪資 ${money(summary.salary)}，股息約 ${money(summary.investIncome)}`}/>
+        <Figure tone="income" icon="income" title="經常性收入" range={summary.income} scale={scale}
+          note={`固定薪資 ${money(summary.salary)}，股息約 ${money(summary.investIncome)}`}/>
         <Figure tone="expense" icon="expense" title="日常支出" range={summary.daily} scale={scale} note="不含大額一次性支出與投資"/>
-        <Figure tone="surplus" icon="balance" title="結餘" range={summary.surplus} scale={scale} note="收入扣掉日常支出"/>
+        <Figure tone="surplus" icon="balance" title="結餘" range={summary.surplus} scale={scale} note="經常性收入扣掉日常支出"/>
       </div>
     </section>
     <section className="panel" aria-labelledby="monthly-chart-title">
       <div className="section-title wrap"><div><h2 id="monthly-chart-title">每月收入與支出</h2>
-        <small>虛線是平均；大額支出疊在日常支出上方，超出圖表的標示金額。</small></div></div>
+        <small>虛線是平均；一次性收入疊在經常性收入上方、大額支出疊在日常支出上方，超出圖表的標示金額。</small></div></div>
       <MonthlyBars months={summary.months} income={summary.income.average} daily={summary.daily.average}/>
       <details className="month-table"><summary>查看每月數字</summary><MonthTable months={summary.months}/></details>
     </section>
     <div className="overview-split">
+      <section className="panel" aria-labelledby="onetime-income-title">
+        <div className="section-title"><h2 id="onetime-income-title">一次性收入</h2><strong className="figure income">{money(summary.onetimeIncome)}</strong></div>
+        <small>年終、獎金、稿費、退稅等期間合計，不計入經常性收入平均。</small>
+        {summary.onetimeIncomeGroups.length ? <ul className="group-list income">{summary.onetimeIncomeGroups.map(group =>
+          <li key={group.label}><div><span>{group.label}</span><b>{money(group.amount)}</b></div>
+            <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.onetimeIncome) }}/></span></li>)}</ul>
+          : <p className="empty-state">這段期間沒有一次性收入。</p>}
+      </section>
       <section className="panel" aria-labelledby="oneoff-title">
         <div className="section-title"><h2 id="oneoff-title">大額一次性支出</h2><strong className="figure">{money(summary.oneoffTotal)}</strong></div>
         <small>期間合計，不計入日常支出平均。</small>
@@ -70,7 +78,6 @@ export function CashflowOverview() {
           <div><dt>平均每月投入</dt><dd>{money(Math.round(summary.investedTotal / count))}</dd></div>
           <div><dt>平均每月股息</dt><dd>{money(summary.investIncome)}</dd></div>
         </dl>
-        {summary.onetimeIncome > 0 && <p className="side-fact">另有一次性收入 {money(summary.onetimeIncome)}（例如家人贈與），不計入平均月收入。</p>}
       </section>
     </div>
   </>;
@@ -124,12 +131,13 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
   const y = (value: number) => bottom - Math.min(ceiling, Math.max(0, value)) / ceiling * (bottom - top);
   const bar = Math.min(26, Math.max(7, (slot - 12) / 2));
   const end = left + slot * months.length;
+  const cutLabel = (value: number) => narrow ? short(value).replace(' ', '') : short(value);
   // Keep the two "平均" labels apart when the averages are close.
   const gap = y(daily) - y(income);
   const dailyLabel = y(daily) + (Math.abs(gap) < 13 ? (gap >= 0 ? 13 - gap : -(13 + gap)) : 0);
-  const label = months.map(row => `${monthLabel(row.month)}：收入 ${money(monthIncome(row))}，日常支出 ${money(row.dailySpend)}${row.oneoffSpend ? `，大額支出 ${money(row.oneoffSpend)}` : ''}`).join('；');
+  const label = months.map(tipText).join('；');
   return <div className="bars-wrap">
-    <ul className="legend" aria-hidden="true"><li className="income">收入</li><li className="daily">日常支出</li><li className="oneoff">大額支出</li><li className="avg">平均</li></ul>
+    <ul className="legend" aria-hidden="true"><li className="income">經常性收入</li><li className="onetime">一次性收入</li><li className="daily">日常支出</li><li className="oneoff">大額支出</li><li className="avg">平均</li></ul>
     <div className="bars-scroll" ref={box}>
       <svg className="bars" viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={label}>
         {[0, 1, 2, 3, 4].map(tick => <g key={tick}>
@@ -141,11 +149,15 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
           return <g key={row.month} className={'month' + (active === index ? ' active' : '')}>
             <rect className="hit" x={left + slot * index} y={top} width={slot} height={bottom - top} rx="6"/>
             <rect className="income" x={x} y={y(monthIncome(row))} width={bar} height={bottom - y(monthIncome(row))} rx="3"/>
+            {row.onetimeIncome > 0 && <rect className="onetime" x={x} y={y(monthIncome(row) + row.onetimeIncome)} width={bar} height={Math.max(0, y(monthIncome(row)) - y(monthIncome(row) + row.onetimeIncome) - 1.5)} rx="3"/>}
+            {monthIncome(row) + row.onetimeIncome > ceiling && <>
+              <rect className="cut" x={x - 1} y={top + 7} width={bar + 2} height="3"/>
+              <text className={'cut-label income' + (narrow ? ' narrow' : '')} x={x + bar / 2} y={top - 6} textAnchor="middle">{cutLabel(row.onetimeIncome)}</text></>}
             <rect className="daily" x={x + bar + 3} y={y(row.dailySpend)} width={bar} height={bottom - y(row.dailySpend)} rx="3"/>
             {row.oneoffSpend > 0 && <rect className="oneoff" x={x + bar + 3} y={y(row.dailySpend + row.oneoffSpend)} width={bar} height={Math.max(0, y(row.dailySpend) - y(row.dailySpend + row.oneoffSpend) - 1.5)} rx="3"/>}
             {row.dailySpend + row.oneoffSpend > ceiling && <>
               <rect className="cut" x={x + bar + 2} y={top + 7} width={bar + 2} height="3"/>
-              <text className={'cut-label' + (narrow ? ' narrow' : '')} x={x + bar + 3 + bar / 2} y={top - 6} textAnchor="middle">{narrow ? short(row.oneoffSpend).replace(' ', '') : short(row.oneoffSpend)}</text></>}
+              <text className={'cut-label' + (narrow ? ' narrow' : '')} x={x + bar + 3 + bar / 2} y={top - 6} textAnchor="middle">{cutLabel(row.oneoffSpend)}</text></>}
             <text x={left + slot * index + slot / 2} y={height - 6} textAnchor="middle">{narrow ? Number(row.month.slice(5)) : monthLabel(row.month)}</text>
           </g>;
         })}
@@ -169,19 +181,21 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
   </div>;
 }
 
-const tipText = (row: CashflowMonth) => {
-  const surplus = monthIncome(row) - row.dailySpend - row.oneoffSpend;
-  return `${row.month.slice(0, 4)} 年 ${monthLabel(row.month)}：收入 ${money(monthIncome(row))}，日常支出 ${money(row.dailySpend)}`
-    + (row.oneoffSpend ? `，大額支出 ${money(row.oneoffSpend)}` : '') + `，結餘 ${money(surplus)}`;
-};
+/** Everything that came in minus everything that went out (investments aside). */
+const monthSurplus = (row: CashflowMonth) => monthIncome(row) + row.onetimeIncome - row.dailySpend - row.oneoffSpend;
+const tipText = (row: CashflowMonth) =>
+  `${row.month.slice(0, 4)} 年 ${monthLabel(row.month)}：經常性收入 ${money(monthIncome(row))}`
+  + (row.onetimeIncome ? `，一次性收入 ${money(row.onetimeIncome)}` : '') + `，日常支出 ${money(row.dailySpend)}`
+  + (row.oneoffSpend ? `，大額支出 ${money(row.oneoffSpend)}` : '') + `，結餘 ${money(monthSurplus(row))}`;
 
 /** Card beside the hovered month (on the side with more room), so it never hides that month's bars or leaves the chart. */
 function Tip({ row, top, left, right, flip }: { row: CashflowMonth; top: number; left: number; right: number; flip: boolean }) {
-  const surplus = monthIncome(row) - row.dailySpend - row.oneoffSpend;
+  const surplus = monthSurplus(row);
   return <div id="bar-tip" className={'bar-tip' + (flip ? ' flip' : '')} role="tooltip" style={flip ? { left: left - 6, top } : { left: right + 6, top }}>
     <b>{row.month.slice(0, 4)} 年 {monthLabel(row.month)}</b>
     <dl>
-      <div className="income"><dt>收入</dt><dd>{money(monthIncome(row))}</dd></div>
+      <div className="income"><dt>經常性收入</dt><dd>{money(monthIncome(row))}</dd></div>
+      {row.onetimeIncome > 0 && <div className="onetime"><dt>一次性收入</dt><dd>{money(row.onetimeIncome)}</dd></div>}
       <div className="daily"><dt>日常支出</dt><dd>{money(row.dailySpend)}</dd></div>
       {row.oneoffSpend > 0 && <div className="oneoff"><dt>大額支出</dt><dd>{money(row.oneoffSpend)}</dd></div>}
       <div className={'total' + (surplus < 0 ? ' negative' : '')}><dt>結餘</dt><dd>{money(surplus)}</dd></div>
@@ -191,8 +205,8 @@ function Tip({ row, top, left, right, flip }: { row: CashflowMonth; top: number;
 
 function MonthTable({ months }: { months: CashflowMonth[] }) {
   return <div className="table-scroll"><table className="data-table">
-    <thead><tr><th scope="col">月份</th><th scope="col">收入</th><th scope="col">日常支出</th><th scope="col">大額支出</th><th scope="col">結餘</th><th scope="col">投資淨投入</th></tr></thead>
-    <tbody>{months.map(row => <tr key={row.month}><th scope="row">{row.month}</th><td>{money(monthIncome(row))}</td><td>{money(row.dailySpend)}</td>
-      <td>{row.oneoffSpend ? money(row.oneoffSpend) : '—'}</td><td>{money(monthIncome(row) - row.dailySpend - row.oneoffSpend)}</td><td>{money(row.invested)}</td></tr>)}</tbody>
+    <thead><tr><th scope="col">月份</th><th scope="col">經常性收入</th><th scope="col">一次性收入</th><th scope="col">日常支出</th><th scope="col">大額支出</th><th scope="col">結餘</th><th scope="col">投資淨投入</th></tr></thead>
+    <tbody>{months.map(row => <tr key={row.month}><th scope="row">{row.month}</th><td>{money(monthIncome(row))}</td><td>{row.onetimeIncome ? money(row.onetimeIncome) : '—'}</td><td>{money(row.dailySpend)}</td>
+      <td>{row.oneoffSpend ? money(row.oneoffSpend) : '—'}</td><td>{money(monthSurplus(row))}</td><td>{money(row.invested)}</td></tr>)}</tbody>
   </table></div>;
 }
