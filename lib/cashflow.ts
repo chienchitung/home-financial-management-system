@@ -18,6 +18,9 @@ export type CashflowMonth = {
   oneoffSpend: number;
   /** Money moved into investments; negative when more was sold than bought. */
   invested: number;
+  /** Purchases alone (sales not deducted), and the part of them that was regular saving (定期定額); absent on older databases. */
+  bought?: number;
+  dca?: number;
   /** Every account and card statement for this month has been imported. */
   complete: boolean;
 };
@@ -38,6 +41,9 @@ export type CashflowSummary = {
   oneoffTotal: number;
   oneoffGroups: { label: string; amount: number }[];
   investedTotal: number;
+  /** Totals of purchases and of regular-saving purchases; undefined unless every month has them. */
+  boughtTotal?: number;
+  dcaTotal?: number;
   /** Bonuses, refunds and other income that does not recur every month. */
   onetimeIncome: number;
   onetimeIncomeGroups: { label: string; amount: number }[];
@@ -75,6 +81,8 @@ export function summarizeCashflow(data: CashflowData, limit = 12): CashflowSumma
     oneoffTotal: sum(row => row.oneoffSpend),
     oneoffGroups: group(data.oneoff),
     investedTotal: sum(row => row.invested),
+    ...(months.every(row => row.bought !== undefined && row.dca !== undefined)
+      ? { boughtTotal: sum(row => row.bought ?? 0), dcaTotal: sum(row => row.dca ?? 0) } : {}),
     onetimeIncome: sum(row => row.onetimeIncome),
     onetimeIncomeGroups: group(data.incomeOneoff ?? []),
   };

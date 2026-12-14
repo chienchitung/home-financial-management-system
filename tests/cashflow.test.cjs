@@ -38,3 +38,11 @@ test('one-time income is kept out of the regular income average and grouped by k
   assert.deepEqual(summary.onetimeIncomeGroups,[{label:'年終／獎金',amount:70000},{label:'稿費',amount:10000}]);
   assert.deepEqual(summarizeCashflow({available:true,months:[row('2026-01')],oneoff:[]}).onetimeIncomeGroups,[]);
 });
+
+test('purchases and regular saving are totalled only when every month has them',()=>{
+  const months=[row('2026-01',{invested:-50000,bought:60000,dca:40000}),row('2026-02',{invested:30000,bought:30000,dca:30000}),row('2026-03',{complete:false,bought:99999,dca:99999})];
+  const summary=summarizeCashflow({available:true,months,oneoff:[]});
+  assert.deepEqual([summary.investedTotal,summary.boughtTotal,summary.dcaTotal],[-20000,90000,70000]);
+  const older=summarizeCashflow({available:true,months:[row('2026-01',{invested:1000})],oneoff:[]});
+  assert.equal(older.boughtTotal,undefined);assert.equal(older.dcaTotal,undefined);
+});

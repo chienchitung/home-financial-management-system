@@ -183,7 +183,7 @@ test('collapsing fixed-bill settings asks before dropping unsaved edits', async 
 test('overview chart shows a month\'s amounts on hover or tap', async ({ page }, info) => {
   // Fictional statement figures; the real ones live only in the database.
   const months=Array.from({length:6},(_,i)=>({month:`2026-0${i+1}`,salary:60000,otherIncome:0,investIncome:i===1?5000:0,onetimeIncome:i===0?50000:0,
-    dailySpend:30000+i*1000,oneoffSpend:i===4?250000:0,invested:10000,complete:true}));
+    dailySpend:30000+i*1000,oneoffSpend:i===4?250000:0,invested:10000,bought:15000,dca:12000,complete:true}));
   await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[{month:'2026-05',label:'家具家電',amount:250000}],
     incomeOneoff:[{month:'2026-01',label:'年終／獎金',amount:50000}]}}));
   await page.goto('/');
@@ -218,6 +218,8 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   await expect(tip.locator('.total')).toContainText('NT$ 80,000');
   await expect(page.getByRole('region',{name:'一次性收入'})).toContainText('年終／獎金');
   await expect(page.getByRole('region',{name:'平均每月收支'})).toContainText('經常性收入');
+  const invest=page.getByRole('region',{name:'投資淨投入'});
+  await expect(invest).toContainText('平均每月淨投入NT$ 10,000');await expect(invest).toContainText('平均每月定期定額NT$ 12,000');await expect(invest).toContainText('平均每月買進NT$ 15,000');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   const svg=await page.locator('svg.bars').evaluate(el=>[Math.round(el.getBoundingClientRect().width),Number(el.getAttribute('width'))]);
   expect(svg[0]).toBe(Math.round(svg[1]));

@@ -75,7 +75,9 @@ export function CashflowOverview() {
         <div className="section-title"><h2 id="invest-title">投資淨投入</h2><strong className="figure">{money(summary.investedTotal)}</strong></div>
         <small>買進減賣出的期間合計，不算支出。</small>
         <dl className="facts">
-          <div><dt>平均每月投入</dt><dd>{money(Math.round(summary.investedTotal / count))}</dd></div>
+          <div><dt>平均每月淨投入</dt><dd>{money(Math.round(summary.investedTotal / count))}</dd></div>
+          {summary.dcaTotal !== undefined && <div><dt>平均每月定期定額</dt><dd>{money(Math.round(summary.dcaTotal / count))}</dd></div>}
+          {summary.boughtTotal !== undefined && <div><dt>平均每月買進</dt><dd>{money(Math.round(summary.boughtTotal / count))}<small>含單筆，未扣賣出</small></dd></div>}
           <div><dt>平均每月股息</dt><dd>{money(summary.investIncome)}</dd></div>
         </dl>
       </section>

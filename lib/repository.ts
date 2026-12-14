@@ -410,7 +410,8 @@ export async function loadCashflow(): Promise<CashflowData> {
     "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
   const months = await pool().query(
-    'SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete FROM cashflow_monthly ORDER BY month');
+    `SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete,
+      to_jsonb(cashflow_monthly)->>'bought' AS bought, to_jsonb(cashflow_monthly)->>'dca' AS dca FROM cashflow_monthly ORDER BY month`);
   const oneoff = exists.rows[0].oneoff
     ? await pool().query('SELECT month, label, amount FROM cashflow_oneoff ORDER BY month, label')
     : { rows: [] };
@@ -421,7 +422,8 @@ export async function loadCashflow(): Promise<CashflowData> {
     available: true,
     months: months.rows.map(row => ({ month: row.month, salary: Number(row.salary), otherIncome: Number(row.other_income),
       investIncome: Number(row.invest_income), onetimeIncome: Number(row.onetime_income), dailySpend: Number(row.daily_spend),
-      oneoffSpend: Number(row.oneoff_spend), invested: Number(row.invested), complete: row.complete === true })),
+      oneoffSpend: Number(row.oneoff_spend), invested: Number(row.invested), complete: row.complete === true,
+      ...(row.bought != null && row.dca != null ? { bought: Number(row.bought), dca: Number(row.dca) } : {}) })),
     oneoff: oneoff.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
     incomeOneoff: income.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
   };
