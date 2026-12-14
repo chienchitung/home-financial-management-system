@@ -660,6 +660,43 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .as-of.stale { color: var(--warning, #9a6b12); font-weight: 600; }
 .asset-notes { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--fs-sm); }
 .asset-notes p { margin: 4px 0; }
+/* Holdings */
+.holdings-link { margin-left: 10px; font-size: var(--fs-sm); font-weight: 500; color: var(--ink-3); }
+.holdings-link:hover { color: var(--ink); }
+.holding-figures { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 6px 0 16px; }
+.holding-figures > div { display: grid; gap: 2px; }
+.holding-figures span { color: var(--ink-3); font-size: var(--fs-sm); }
+.holding-figures strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.holdings-panel .up { color: var(--income); }
+.holdings-panel .down { color: var(--danger, #b42318); }
+.holding-mix .stock, .holding-legend .stock dt::before, .holding-table .stock .holding-name i { background: var(--invest); }
+.holding-mix .etf, .holding-legend .etf dt::before, .holding-table .etf .holding-name i { background: color-mix(in srgb, var(--invest) 50%, white); }
+.holding-mix .foreign, .holding-legend .foreign dt::before, .holding-table .foreign .holding-name i { background: var(--ink-3); }
+.holding-table { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.holding-table th, .holding-table td { padding: 9px 0 9px 16px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; white-space: nowrap; }
+.holding-table th:first-child { padding-left: 0; text-align: left; }
+.holding-table thead th { padding-top: 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; }
+.holding-table tbody tr:last-child > * { border-bottom: 0; }
+.holding-table tbody th { font-weight: 600; white-space: normal; }
+.holding-table small { display: block; margin-top: 1px; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 400; }
+.holding-table td.up small, .holding-table td.down small { color: inherit; opacity: .8; }
+.holding-table .added { color: var(--income); }
+.holding-name { display: inline-flex; align-items: center; gap: 8px; }
+.holding-name i { width: 8px; height: 8px; flex: none; border-radius: 2px; }
+.holding-table tbody th small { margin-left: 16px; }
+@media (max-width: 740px) {
+  .holding-figures { gap: 10px 24px; }
+  .holding-figures strong { font-size: 17px; }
+  .holding-table thead { display: none; }
+  .holding-table, .holding-table tbody, .holding-table tr { display: block; }
+  .holding-table tr { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, .6fr); gap: 6px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .holding-table tbody tr:last-child { border-bottom: 0; }
+  .holding-table th, .holding-table td { min-width: 0; padding: 0; border: 0; text-align: left; white-space: nowrap; }
+  .holding-table tbody th { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; }
+  .holding-table tbody th small { margin: 0; }
+  .holding-table td::before { content: attr(data-label); display: block; color: var(--ink-3); font-size: 11px; }
+  .holding-table td small { display: block; margin: 0; }
+}
 @media (max-width: 740px) {
   .asset-plot { margin-left: 40px; height: 200px; }
   .account-list { margin-left: 0; }

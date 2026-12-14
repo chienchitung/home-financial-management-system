@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { summarizeAssets, type AssetData, type AssetMonth, type AssetRow } from '../lib/assets';
+import { summarizeAssets, summarizeHoldings, type AssetData, type AssetMonth, type AssetRow, type HoldingSummary } from '../lib/assets';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
 
@@ -32,6 +32,7 @@ export function AssetsOverview() {
     <div><h2>還沒有餘額資料</h2><p>匯入銀行對帳單與證券對帳單後，這裡會顯示各帳戶餘額與總資產。</p></div>
   </section>;
   const { latest } = summary;
+  const holdings = summarizeHoldings(data, latest.month);
   const isLast = latest.month === summary.months[summary.months.length - 1].month;
   const parts = [
     { key: 'bank', label: '存款', value: latest.bank },
@@ -60,12 +61,14 @@ export function AssetsOverview() {
         <small>點選月份可查看當時各帳戶餘額。</small></div></div>
       <AssetBars months={summary.months} active={latest.month} onSelect={setMonth}/>
     </section>
+    {holdings && <Holdings summary={holdings}/>}
     <section className="panel asset-list-panel" aria-labelledby="asset-list-title">
       <div className="section-title"><h2 id="asset-list-title">各機構餘額</h2><small>{fullMonth(latest.month)}底</small></div>
       <ul className="institution-list">{summary.institutions.map(group => <li key={group.institution} className={group.accounts.every(row => row.kind === 'securities') ? 'securities' : 'bank'}>
         <div className="institution-head">
           <span className="icon-tile"><Icon name={group.accounts.every(row => row.kind === 'securities') ? 'report' : 'bank'}/></span>
-          <b>{group.institution}</b><strong>{money(group.total)}</strong>
+          <b>{group.institution}{holdings?.brokers.includes(group.institution) &&
+            <a className="holdings-link" href="#holdings-title">看持股</a>}</b><strong>{money(group.total)}</strong>
         </div>
         <span className="share" aria-hidden="true"><span style={{ width: percent(group.total / latest.total) }}/></span>
         <ul className="account-list">{group.accounts.map(row => {
@@ -83,6 +86,38 @@ export function AssetsOverview() {
       </div>
     </section>
   </>;
+}
+
+const shares = (value: number) => new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 4 }).format(value);
+const gainRate = (gain: number, cost: number) => cost > 0 ? ` (${gain >= 0 ? '+' : '−'}${Math.round(Math.abs(gain) / cost * 100)}%)` : '';
+
+function Holdings({ summary }: { summary: HoldingSummary }) {
+  const several = summary.brokers.length > 1;
+  return <section className="panel holdings-panel" aria-labelledby="holdings-title">
+    <div className="section-title wrap"><div><h2 id="holdings-title">持股明細</h2>
+      <small>{summary.brokers.join('、')}對帳單，{day(summary.asOf)} 收盤價；股數的「+」是比上一期多買的。</small></div></div>
+    <div className="holding-figures">
+      <div><span>市值</span><strong>{money(summary.total)}</strong></div>
+      <div><span>未實現損益</span><strong className={summary.gain >= 0 ? 'up' : 'down'}>{signed(summary.gain)}</strong></div>
+      <div><span>累計股利</span><strong>{money(summary.dividends)}</strong></div>
+    </div>
+    <div className="composition holding-mix" aria-hidden="true">{summary.groups.map(group =>
+      <span key={group.kind} className={group.kind} style={{ width: percent(group.share) }}/>)}</div>
+    <dl className="composition-legend holding-legend">{summary.groups.map(group =>
+      <div key={group.kind} className={group.kind}><dt>{group.label}</dt><dd>{money(group.value)}<small>{percent(group.share)}</small></dd></div>)}</dl>
+    <table className="holding-table">
+      <thead><tr><th scope="col">標的</th><th scope="col">股數</th><th scope="col">市值</th><th scope="col">占比</th><th scope="col">未實現損益</th><th scope="col">累計股利</th></tr></thead>
+      <tbody>{summary.items.map(item => <tr key={item.broker + item.market + item.symbol} className={item.kind}>
+        <th scope="row"><span className="holding-name"><i aria-hidden="true"/>{item.name}</span>
+          <small>{item.symbol}{several ? ` · ${item.broker}` : ''}</small></th>
+        <td data-label="股數">{shares(item.shares)}{item.added ? <small className="added">{item.added > 0 ? '+' : '−'}{shares(Math.abs(item.added))}</small> : null}</td>
+        <td data-label="市值">{money(item.valueTwd)}{item.currency !== 'TWD' && <small>{item.currency} {new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(item.value)}</small>}</td>
+        <td data-label="占比">{percent(item.share)}</td>
+        <td data-label="未實現損益" className={item.gainTwd >= 0 ? 'up' : 'down'}>{signed(item.gainTwd)}<small>{gainRate(item.gainTwd, item.costTwd).trim()}</small></td>
+        <td data-label="累計股利">{item.dividendsTwd === null ? '—' : money(item.dividendsTwd)}</td>
+      </tr>)}</tbody>
+    </table>
+  </section>;
 }
 
 function AssetBars({ months, active, onSelect }: { months: AssetMonth[]; active: string; onSelect: (month: string) => void }) {

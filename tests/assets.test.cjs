@@ -30,3 +30,19 @@ test('an earlier month can be picked; no rows gives no summary',()=>{
   assert.equal(summary.latest.total,600000);assert.equal(summary.monthChange,undefined);
   assert.equal(summarizeAssets({available:false,rows:[],rates:[]}),undefined);
 });
+
+test('holdings use each broker\'s last statement, convert foreign ones and show regular purchases',()=>{
+  const {summarizeHoldings}=require(path.join(temporary,'assets.js'));
+  // Fictional holdings.
+  const h=(month,symbol,name,shares,value,fields={})=>({month,asOf:month+'-28',broker:'乙證券',market:'TW',symbol,name,currency:'TWD',shares,cost:value/2,value,gain:value/2,dividends:100,...fields});
+  const withHoldings={...data,holdings:[
+    h('2026-01','0099','測試ETF',1000,50000),h('2026-01','9999','測試個股',100,40000),
+    h('2026-02','0099','測試ETF',1100,60000),h('2026-02','9999','測試個股',100,30000,{gain:-5000,cost:35000}),
+    h('2026-01','ZZZ','Fake Corp',2,100,{market:'US',currency:'USD',dividends:null,cost:80,gain:20})]};
+  const summary=summarizeHoldings(withHoldings,'2026-02');
+  assert.deepEqual(summary.items.map(item=>[item.symbol,item.kind,item.valueTwd,item.added]),[['0099','etf',60000,100],['9999','stock',30000,undefined],['ZZZ','foreign',3000,undefined]]);
+  assert.equal(summary.total,93000);assert.equal(summary.gain,30000-5000+600);
+  assert.deepEqual(summary.groups.map(group=>group.label),['個股','ETF','海外股票']);
+  assert.equal(summarizeHoldings(withHoldings,'2026-01').items.length,3);
+  assert.equal(summarizeHoldings(data,'2026-02'),undefined);
+});

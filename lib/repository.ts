@@ -432,16 +432,23 @@ export async function loadAssets(): Promise<AssetData> {
   if (mode === 'unavailable') throw new StorageUnavailable();
   // Balances come only from imported statements, which live in the database.
   if (mode === 'file') return { available: false, rows: [], rates: [] };
-  const exists = await pool().query<{ view: string | null; rates: string | null }>(
-    "SELECT to_regclass('asset_balances')::text AS view, to_regclass('fx_rates')::text AS rates");
+  const exists = await pool().query<{ view: string | null; rates: string | null; holdings: string | null }>(
+    "SELECT to_regclass('asset_balances')::text AS view, to_regclass('fx_rates')::text AS rates, to_regclass('securities_holdings')::text AS holdings");
   if (!exists.rows[0]?.view) return { available: false, rows: [], rates: [] };
   const rows = await pool().query(
     "SELECT month, kind, institution, label, currency, amount, amount_twd, to_char(as_of, 'YYYY-MM-DD') AS as_of FROM asset_balances ORDER BY month, institution, label");
   const rates = exists.rows[0].rates
     ? await pool().query("SELECT currency, rate, to_char(as_of, 'YYYY-MM-DD') AS as_of FROM fx_rates ORDER BY currency")
     : { rows: [] };
+  const holdings = exists.rows[0].holdings
+    ? await pool().query(`SELECT statement_month, to_char(as_of, 'YYYY-MM-DD') AS as_of, broker, market, symbol, name, currency,
+        shares, total_cost, market_value, unrealized_pl, cum_dividends FROM securities_holdings ORDER BY statement_month, broker, market, symbol`)
+    : { rows: [] };
   return {
     available: rows.rows.length > 0,
+    holdings: holdings.rows.map(row => ({ month: row.statement_month, asOf: row.as_of, broker: row.broker, market: row.market,
+      symbol: row.symbol, name: row.name, currency: row.currency, shares: Number(row.shares), cost: Number(row.total_cost ?? 0),
+      value: Number(row.market_value ?? 0), gain: Number(row.unrealized_pl ?? 0), dividends: row.cum_dividends === null ? null : Number(row.cum_dividends) })),
     rows: rows.rows.map(row => ({ month: row.month, kind: row.kind, institution: row.institution, label: row.label, currency: row.currency,
       amount: Number(row.amount), amountTwd: Number(row.amount_twd), asOf: row.as_of })),
     rates: rates.rows.map(row => ({ currency: row.currency, rate: Number(row.rate), asOf: row.as_of })),

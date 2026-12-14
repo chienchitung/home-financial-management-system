@@ -264,15 +264,24 @@ test('assets tab totals each institution and shows an earlier month on click', a
   await page.route('**/api/assets',route=>route.fulfill({json:{available:true,rates:[{currency:'USD',rate:30,asOf:'2026-03-10'}],rows:[
     row('2026-01','甲銀行','台幣存款',100000,'2026-01-30'),row('2026-01','乙證券','台股',500000,'2026-01-31',{kind:'securities'}),
     row('2026-02','甲銀行','台幣存款',120000,'2026-02-27'),row('2026-02','乙證券','台股',540000,'2026-02-28',{kind:'securities'}),
-    row('2026-02','丙銀行','外幣存款（USD）',30000,'2026-01-15',{currency:'USD',amount:1000})]}}));
+    row('2026-02','丙銀行','外幣存款（USD）',30000,'2026-01-15',{currency:'USD',amount:1000})],
+    holdings:[
+      {month:'2026-01',asOf:'2026-01-31',broker:'乙證券',market:'TW',symbol:'0099',name:'測試ETF',currency:'TWD',shares:1000,cost:250000,value:300000,gain:50000,dividends:1000},
+      {month:'2026-01',asOf:'2026-01-31',broker:'乙證券',market:'TW',symbol:'9999',name:'測試個股',currency:'TWD',shares:100,cost:150000,value:200000,gain:50000,dividends:null},
+      {month:'2026-02',asOf:'2026-02-28',broker:'乙證券',market:'TW',symbol:'0099',name:'測試ETF',currency:'TWD',shares:1120,cost:280000,value:340000,gain:60000,dividends:1500},
+      {month:'2026-02',asOf:'2026-02-28',broker:'乙證券',market:'TW',symbol:'9999',name:'測試個股',currency:'TWD',shares:100,cost:150000,value:200000,gain:50000,dividends:null}]}}));
   await page.goto('/');
   await page.getByRole('button',{name:'資產',exact:true}).click();
+  const holdings=page.getByRole('region',{name:'持股明細'});
+  await expect(holdings).toContainText('NT$ 540,000');await expect(holdings.getByRole('row',{name:/測試ETF/})).toContainText('+120');
+  await expect(holdings.getByRole('row',{name:/測試ETF/})).toContainText('63%');
   const total=page.getByRole('region',{name:'總資產'});
   await expect(total).toContainText('NT$ 690,000');await expect(total).toContainText('較上月 +NT$ 90,000');
   const list=page.getByRole('region',{name:'各機構餘額'});
   await expect(list).toContainText('丙銀行');await expect(list).toContainText('USD 1,000');await expect(list).toContainText('資料只到 1/15');
   await page.getByRole('group',{name:'每月底資產，點選月份查看明細'}).getByRole('button').first().click();
   await expect(total).toContainText('NT$ 600,000');await expect(list).not.toContainText('丙銀行');
+  await expect(holdings).toContainText('NT$ 500,000');await expect(holdings).not.toContainText('+120');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
 });
 
