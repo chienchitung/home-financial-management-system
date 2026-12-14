@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { TrackedForm, useFormSafety } from './form-safety';
 import type { Bill, Draft, Ledger, Schedule, SendAction } from '../lib/model';
-import { checklist, isExpected, money, taipeiToday } from '../lib/summary';
+import { checklist, isExpected, money, needsPayment, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
 
 const SourceIcon = ({ source }: { source: Draft['source'] }) =>
@@ -65,11 +65,12 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
   </section>;
 }
 
-/** One status vocabulary for saved bills: 待繳 → 逾期 (past due) → 已繳; plus 含於卡費 and 已移除. */
+/** One status vocabulary for saved bills: 待繳 → 逾期 (past due) → 已繳; plus 免繳 (nothing due), 含於卡費 and 已移除. */
 export function billStatus(bill: Bill, today: string) {
   if (bill.voidedOn) return { label: '已移除', tone: 'muted' };
   if (bill.coveredByCard) return { label: '含於卡費', tone: 'muted' };
   if (bill.paidOn) return { label: '已繳', tone: 'done' };
+  if (bill.amount === 0) return { label: '免繳', tone: 'done' };
   return bill.due < today ? { label: '逾期', tone: 'overdue' } : { label: '待繳', tone: 'pending' };
 }
 
@@ -80,13 +81,13 @@ export function BillList({ bills, busy, send, edit, showMonth }: { bills: Bill[]
   return <>{bills.map(bill=>{ const status = billStatus(bill, today); return <div className={'record status-'+status.tone} key={bill.id}>
     <SourceIcon source={bill.source}/>
     <div className="record-main"><button type="button" className="row-link" title="查看或修改" disabled={busy} onClick={()=>edit(bill)}>{bill.title}</button>
-      <small><Parts items={[showMonth?bill.month:'', bill.paidOn?'已繳 '+bill.paidOn:'期限 '+bill.due, bill.autoDebit&&!bill.paidOn?'自動扣款':'']}/></small></div>
+      <small><Parts items={[showMonth?bill.month:'', bill.paidOn?'已繳 '+bill.paidOn:bill.amount===0?'本期無應繳金額':'期限 '+bill.due, bill.autoDebit&&!bill.paidOn&&bill.amount>0?'自動扣款':'']}/></small></div>
     <span className={'badge '+status.tone}>{status.label}</span>
     <strong>{money(bill.amount)}</strong>
     <div className="record-actions">
       {bill.voidedOn ? <button disabled={busy} onClick={()=>send('restore_bill',{id:bill.id},'已恢復帳單，請重新確認本月是否收齊。')}>恢復帳單</button>
         : bill.paidOn ? <button className="text-button" disabled={busy} onClick={()=>send('unpay',{id:bill.id},'已撤銷繳款紀錄，支出金額不變。')}>撤銷已繳</button>
-        : !bill.coveredByCard && payId!==bill.id && <button disabled={busy} onClick={()=>guard(()=>setPayId(bill.id))}>記為已繳</button>}
+        : !bill.coveredByCard && bill.amount>0 && payId!==bill.id && <button disabled={busy} onClick={()=>guard(()=>setPayId(bill.id))}>記為已繳</button>}
     </div>
     {payId===bill.id && !bill.paidOn && !bill.voidedOn && <TrackedForm className="inline payment-form" onSave={async form => !!await send('pay',{id:bill.id,date:form.get('date')},'已記為已繳。')} onSaved={()=>setPayId('')}><label>{bill.autoDebit?'扣款日':'繳款日'}<input name="date" type="date" required max={today} defaultValue={today}/></label><button disabled={busy} className="primary">儲存繳款</button><button type="button" onClick={event=>guard(()=>setPayId(''),event.currentTarget.closest('form'))}>取消</button></TrackedForm>}
   </div>;})}</>;
@@ -98,7 +99,7 @@ export function MonthBills({ data, month, busy, send, openDraft, editBill }: {
   const notReceived = checklist(data,month).filter(item=>!item.bill&&!item.draft);
   const drafts = data.drafts.filter(draft=>draft.source!=='bank'&&draft.month===month);
   const bills = data.bills.filter(bill=>!bill.voidedOn&&bill.month===month)
-    .sort((a,b)=>Number(!!a.paidOn||!!a.coveredByCard)-Number(!!b.paidOn||!!b.coveredByCard)||a.due.localeCompare(b.due));
+    .sort((a,b)=>Number(!needsPayment(a))-Number(!needsPayment(b))||a.due.localeCompare(b.due));
   if (!notReceived.length && !drafts.length && !bills.length) return <p className="empty-state">
     {data.schedules?.length ? '本月沒有排定的固定帳單。' : '本月還沒有帳單。按「新增帳單」開始，或先設定固定帳單，系統會提醒缺漏。'}
   </p>;

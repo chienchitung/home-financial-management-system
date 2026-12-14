@@ -1,4 +1,4 @@
-import type { Schedule, Snapshot, MonthlyTotal } from './model';
+import type { Bill, Schedule, Snapshot, MonthlyTotal } from './model';
 export const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
 export const shiftMonth = (month: string, delta: number) => {
   const serial = monthNumber(month) + delta;
@@ -30,5 +30,14 @@ export function summarize(data: Snapshot, month: string): MonthlyTotal {
   return { income, expenses, investment, dividends, salary, billsComplete, hasBills: bills.length > 0,
     salaryReceived: !!data.salaryReceipts?.[month],
     balance: billsComplete && investment !== null && dividends !== null ? income - expenses - investment : null };
+}
+/** A bill still waiting for money to leave: not paid, not covered by a card, and something is actually due. */
+export const needsPayment = (bill: Bill) => !bill.voidedOn && !bill.paidOn && !bill.coveredByCard && bill.amount > 0;
+/**
+ * Auto-debit bills the bank has (or should have) paid: a matching debit was found, or the debit date has passed.
+ * `matches` maps a bill id to the date of a matching bank debit.
+ */
+export function autoSettleCandidates(data: Snapshot, today: string, matches: Record<string, string> = {}) {
+  return data.bills.filter(bill => needsPayment(bill) && bill.autoDebit && !!bill.due && (bill.due <= today || !!matches[bill.id]));
 }
 export const money = (amount: number) => 'NT$ ' + new Intl.NumberFormat('zh-TW').format(amount);

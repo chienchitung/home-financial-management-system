@@ -46,6 +46,7 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await page.getByRole('button',{name:'移除此帳單'}).click();
   await page.getByText('已移除清單（1）',{exact:true}).click();
   await page.getByRole('button',{name:'恢復帳單'}).click();
+  await expect(page.locator('.floating-notice')).toContainText('已恢復帳單');
   const saved=await (await request.get('/api/ledger')).json();
   expect(saved.totals[month].expenses).toBe(1399);expect(saved.totals[month].balance).toBeNull();
   await page.getByRole('button',{name:'帳單',exact:true}).click();
@@ -275,17 +276,19 @@ test('assets tab totals each institution and shows an earlier month on click', a
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
 });
 
-test('bill reading: save a Gemini key in settings, read a photo, then remove the key', async ({ page }) => {
+test('bill reading: save a Gemini key in settings, read a photo, then remove the key', async ({ page }, info) => {
   await page.goto('/');
   await page.locator('.account-chip').click();await page.getByRole('menuitem',{name:'設定'}).click();
   const dialog=page.getByRole('dialog',{name:'設定'});
-  await expect(dialog.locator('.key-status')).toContainText('尚未設定');
+  await expect(dialog.locator('.key-status').first()).toContainText('尚未設定');
+  // Drive import needs the database; local storage says so.
+  await expect(dialog.getByRole('region',{name:'Google Drive 自動匯入'})).toContainText(info.project.name.includes('postgres')?'還沒有同步金鑰':'本機模式無法使用');
   await dialog.getByLabel('API key').fill('AIzaWRONG000000000000000000000000000');
   await dialog.getByRole('button',{name:'儲存並測試'}).click();
   await expect(dialog.getByRole('alert')).toContainText('無效');
   await dialog.getByLabel('API key').fill('AIzaE2Etest0000000000000000000000ok42');
   await dialog.getByRole('button',{name:'儲存並測試'}).click();
-  await expect(dialog.locator('.key-status')).toContainText('••••ok42');await expect(dialog.locator('.pill')).toHaveText('已啟用');
+  await expect(dialog.locator('.key-status').first()).toContainText('••••ok42');await expect(dialog.locator('.pill').first()).toHaveText('已啟用');
   await expect(dialog.getByLabel('API key')).toHaveValue('');
   try{
     await dialog.getByRole('button',{name:'關閉設定'}).click();await expect(dialog).toBeHidden();
@@ -300,6 +303,19 @@ test('bill reading: save a Gemini key in settings, read a photo, then remove the
   }finally{
     await page.locator('.account-chip').click();await page.getByRole('menuitem',{name:'設定'}).click();
     await dialog.getByRole('button',{name:'移除 key'}).click();
-    await expect(dialog.locator('.key-status')).toContainText('尚未設定');
+    await expect(dialog.locator('.key-status').first()).toContainText('尚未設定');
   }
+});
+
+test('a bill with nothing due shows as 免繳 and is not listed as unpaid', async ({ page, request }) => {
+  const month=(await (await request.get('/api/ledger')).json()).month;
+  let ledger=await (await request.post('/api/ledger',{data:{action:'manual_draft',month}})).json();
+  const draft=ledger.drafts.at(-1);
+  await request.post('/api/ledger',{data:{action:'confirm',id:draft.id,title:'測試信用卡',month,due:month+'-28',amount:0,source:'card'}});
+  await page.goto('/');
+  await expect(page.getByRole('region',{name:'未繳帳單'})).toContainText('目前沒有待繳帳單');
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
+  const row=page.locator('.record',{hasText:'測試信用卡'});
+  await expect(row.locator('.badge')).toHaveText('免繳');
+  await expect(row.getByRole('button',{name:'記為已繳'})).toHaveCount(0);
 });

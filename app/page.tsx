@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { type Bill, type Draft, type Ledger } from '../lib/model';
-import { checklist, money, shiftMonth, summarize, taipeiToday } from '../lib/summary';
+import { checklist, money, needsPayment, shiftMonth, summarize, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
 import { MonthlyTrend } from './report-charts';
 import { AssetsOverview } from './assets-overview';
@@ -11,6 +11,7 @@ import { FormSafety, TrackedForm, useFormSafety } from './form-safety';
 import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
 import { SettingsDialog } from './settings-dialog';
 import { AccountMenu } from './account-menu';
+import { ImportsPanel } from './imports-panel';
 import { BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './bill-manager';
 
 const sections = [
@@ -39,6 +40,7 @@ function LedgerApp() {
   const [error,setError]=useState(false);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [preferencesOpen,setPreferencesOpen]=useState(false);
+  const [refreshKey,setRefreshKey]=useState(0);
   const [account,setAccount]=useState<{name:string;email:string}|null>(null);
   useEffect(()=>{
     const today=taipeiToday();setToday(today);setMonth(today.slice(0,7));
@@ -46,6 +48,11 @@ function LedgerApp() {
     fetch('/api/ledger').then(async response=>{if(response.status===401){window.location.href='/login';return;}const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error);setData(result);})
       .catch(cause=>{setError(true);setMessage((cause instanceof Error&&cause.message)||'無法載入帳本，請重新整理。');});
   },[]);
+  /** After statements are imported: reload the ledger (new card bills) and the statement-based views. */
+  function refreshAfterImport(){
+    fetch('/api/ledger').then(response=>response.ok?response.json():undefined).then(result=>{if(result)setData(result);}).catch(()=>{});
+    setRefreshKey(key=>key+1);
+  }
   useEffect(()=>{
     if(!message||error)return;
     const timer=setTimeout(()=>setMessage(''),6000);
@@ -115,7 +122,7 @@ function LedgerApp() {
   const prevReport=data&&month?summarize(data,shiftMonth(month,-1)):undefined;
   const balanceDelta=report&&report.balance!==null&&prevReport&&prevReport.balance!==null?report.balance-prevReport.balance:null;
   const activeBills=data?.bills.filter(bill=>!bill.voidedOn)??[];
-  const unpaid=activeBills.filter(bill=>!bill.paidOn&&!bill.coveredByCard).sort((a,b)=>a.due.localeCompare(b.due));
+  const unpaid=activeBills.filter(needsPayment).sort((a,b)=>a.due.localeCompare(b.due));
   const monthlyBills=activeBills.filter(bill=>bill.month===month);
   const pending=data?.drafts.filter(draft=>draft.source!=='bank'&&draft.month===month)??[];
   const otherDrafts=data?.drafts.filter(draft=>draft.source==='bank'||draft.month!==month)??[];
@@ -192,12 +199,13 @@ function LedgerApp() {
     {!data&&!message&&<p className="loading" role="status">載入中…</p>}
     {!data&&error&&message&&<div className="panel load-error" role="alert"><p>{message}</p><button className="primary" onClick={()=>window.location.reload()}>重新載入</button></div>}
     {data&&report&&<>
+      {tab==='總覽'&&<ImportsPanel onImported={refreshAfterImport}/>}
       {tab==='總覽'&&<div className="overview-layout">
-        <CashflowOverview/>
+        <CashflowOverview key={refreshKey}/>
         <section className="panel" aria-label="未繳帳單"><div className="section-title"><h2>未繳帳單 <span className="count">{unpaid.length}</span></h2>{unpaid.length>0&&<small><span className="nowrap">合計 {money(unpaid.reduce((sum,bill)=>sum+bill.amount,0))}</span> · <span className="nowrap">最近期限 {unpaid[0].due}</span></small>}</div>
           {!unpaid.length&&<p className="empty-state">目前沒有待繳帳單。</p>}<div className="bill-rows"><BillList bills={unpaid} busy={busy} send={send} edit={editBill} showMonth/></div></section>
       </div>}
-      {tab==='資產'&&<div className="assets-layout"><AssetsOverview/></div>}
+      {tab==='資產'&&<div className="assets-layout"><AssetsOverview key={refreshKey}/></div>}
       {tab==='帳單'&&<div className="bills-layout">
         <div className="bills-side">
           {metrics&&<section className="panel stats" aria-label="每月收支">{metrics.map(item=><article className={'metric '+item.icon} key={item.label}>

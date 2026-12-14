@@ -79,3 +79,31 @@ test('a new ledger is empty and a bill photo starts a blank draft',()=>{
   assert.deepEqual([read3.title,read3.amount,read3.due,read3.amountUnfilled],['',0,'',true]);
   assert.throws(()=>mutate({action:'sync'}),/無法識別/);assert.throws(()=>mutate({action:'paper',title:'中華電信',month:'2026-11'}),/無法識別/);
 });
+
+test('auto-debit bills settle on the matched debit or once their date passes; zero bills need no payment',()=>{
+  const {needsPayment,autoSettleCandidates}=require(path.join(temporary,'compiled/summary.js'));
+  const bill=(id,fields)=>({id,title:id,month:'2026-11',due:'2026-11-20',amount:1000,source:'card',...fields});
+  write({...fixture(),bills:[bill('past',{autoDebit:true,due:'2000-01-05'}),bill('future',{autoDebit:true,due:'2999-01-05'}),bill('matched',{autoDebit:true,due:'2999-01-05'}),
+    bill('manual',{due:'2000-01-05'}),bill('zero',{autoDebit:true,amount:0,due:'2999-01-05'})]});
+  assert.equal(needsPayment(read().bills.find(item=>item.id==='zero')),false);
+  assert.deepEqual(autoSettleCandidates(read(),'2026-12-14').map(item=>item.id),['past']);
+  mutate({action:'auto_settle',matches:{matched:'2000-01-03',future:'2999-01-01',past:'not a date'}});
+  const byId=Object.fromEntries(read().bills.map(item=>[item.id,item]));
+  assert.equal(byId.past.paidOn,'2000-01-05');assert.equal(byId.matched.paidOn,'2000-01-03');
+  assert.equal(byId.future.paidOn,undefined);assert.equal(byId.manual.paidOn,undefined);assert.equal(byId.zero.paidOn,undefined);
+  // Undoing an automatic payment means the debit failed: the bill is no longer treated as automatic.
+  mutate({action:'unpay',id:'past'});mutate({action:'auto_settle'});
+  assert.equal(read().bills.find(item=>item.id==='past').paidOn,undefined);assert.equal(read().bills.find(item=>item.id==='past').autoDebit,false);
+});
+
+test('a card statement creates its bill, updates it while unpaid and leaves a paid one alone',()=>{
+  write();
+  mutate({action:'statement_bill',title:'甲信用卡',month:'2026-11',due:'2999-12-10',amount:1500});
+  assert.deepEqual(read().bills.map(item=>[item.title,item.amount,item.autoDebit,item.source]),[['甲信用卡',1500,true,'card']]);
+  mutate({action:'statement_bill',title:'甲信用卡',month:'2026-11',due:'2999-12-11',amount:1600});
+  assert.deepEqual(read().bills.map(item=>[item.amount,item.due]),[[1600,'2999-12-11']]);
+  const data=read();data.bills[0].paidOn='2026-11-30';write(data);
+  mutate({action:'statement_bill',title:'甲信用卡',month:'2026-11',due:'2999-12-11',amount:9});
+  assert.equal(read().bills[0].amount,1600);
+  assert.throws(()=>mutate({action:'statement_bill',title:'',month:'2026-11',due:'2999-12-11',amount:1}),/不完整/);
+});

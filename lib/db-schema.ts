@@ -183,6 +183,48 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (ledger_id, name)
 );
+-- Imported statement lines (bank accounts, credit and debit cards). The cash-flow views that classify
+-- them hold private rules and are maintained in the database, not here.
+CREATE TABLE IF NOT EXISTS bank_transactions (
+  id bigserial PRIMARY KEY,
+  txn_date date NOT NULL,
+  post_date date,
+  bank text NOT NULL,
+  statement_type text NOT NULL,
+  statement_month text NOT NULL,
+  account text NOT NULL DEFAULT '',
+  currency text NOT NULL DEFAULT 'TWD',
+  description text NOT NULL,
+  memo text NOT NULL DEFAULT '',
+  amount numeric NOT NULL,
+  balance numeric,
+  foreign_currency text,
+  foreign_amount numeric,
+  kind text NOT NULL DEFAULT 'normal',
+  source_file text NOT NULL,
+  source_seq integer NOT NULL,
+  parse_note text NOT NULL DEFAULT '',
+  imported_at timestamptz NOT NULL DEFAULT now()
+);
+-- Statement PDFs sent from Google Drive, read by Gemini and waiting for the user to confirm.
+CREATE TABLE IF NOT EXISTS statement_imports (
+  id uuid PRIMARY KEY,
+  ledger_id text NOT NULL,
+  drive_file_id text,
+  name text NOT NULL,
+  sha256 text NOT NULL,
+  bytes bytea NOT NULL,
+  status text NOT NULL CHECK (status IN ('received', 'parsed', 'failed', 'imported', 'skipped')),
+  statement jsonb,
+  checks jsonb,
+  note text,
+  error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  decided_by text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS statement_imports_file_idx ON statement_imports (ledger_id, sha256);
+CREATE INDEX IF NOT EXISTS statement_imports_drive_idx ON statement_imports (ledger_id, drive_file_id);
 -- Reading views: amounts shown in NT$ for humans browsing Neon Tables.
 CREATE OR REPLACE VIEW v_bills AS
 SELECT household_id, id, title, month, amount_cents / 100 AS amount_nt,

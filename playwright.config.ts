@@ -24,6 +24,6 @@ export default defineConfig({
     // Google sign-in mode with test-only credentials; Google itself is never contacted.
     { command: `npm run start -- --port ${AUTH_PORT}`, url: `http://127.0.0.1:${AUTH_PORT}/login`, reuseExistingServer: false, env: { LEDGER_DATA_DIR: authDataDir, ...AUTH_ENV } },
     ...(database ? [{ command: 'npm run start -- --port 3103', url: 'http://127.0.0.1:3103/api/ledger', reuseExistingServer: false,
-      env: { DATABASE_URL: database, LEDGER_ID: ledgerId, LEDGER_ALLOW_RESET: '1', LEDGER_DEFAULT_SALARY: '68000' } }] : []),
+      env: { DATABASE_URL: database, LEDGER_ID: ledgerId, LEDGER_ALLOW_RESET: '1', LEDGER_DEFAULT_SALARY: '68000', GEMINI_API_BASE: 'http://127.0.0.1:3109/v1beta' } }] : []),
   ],
 });

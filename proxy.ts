@@ -7,6 +7,8 @@ export function proxy(request: NextRequest) {
   const config = authConfig();
   if (config.mode === 'local') return NextResponse.next();
   const { pathname } = request.nextUrl;
+  // The Drive sync script has no session; those routes check their own sync key.
+  if (pathname.startsWith('/api/sync/')) return NextResponse.next();
   const open = pathname === '/login' || pathname.startsWith('/api/auth/');
   const user = readSession(request.cookies.get(SESSION_COOKIE)?.value, config);
   if (open) return user && pathname === '/login' ? NextResponse.redirect(new URL('/', request.url)) : NextResponse.next();

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { type Draft, type Ledger, type Schedule, type Snapshot } from './model';
-import { checklist, isExpected, shiftMonth, summarize, taipeiToday } from './summary';
+import { autoSettleCandidates, checklist, isExpected, shiftMonth, summarize, taipeiToday } from './summary';
 
 /** Local storage for running the app on one computer without a database. */
 export const directory = process.env.LEDGER_DATA_DIR || join(process.cwd(), '.ledger-data');
@@ -155,13 +155,35 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
     case 'unpay': {
       const bill = data.bills.find(item => item.id === input.id && !item.voidedOn);
       requireValue(bill, '帳單不存在或已作廢。');
-      if (input.action === 'unpay') delete bill.paidOn;
+      // Undoing a payment on an auto-debit bill whose date has passed means the debit did not happen:
+      // stop treating it as automatic so it is not marked paid again.
+      if (input.action === 'unpay') { delete bill.paidOn; if (bill.autoDebit && bill.due <= taipeiToday()) bill.autoDebit = false; }
       else {
         requireValue(!bill.coveredByCard, '信用卡代繳請在卡費帳單確認繳款。');
         requireValue(!bill.paidOn && dateValid(input.date) && input.date <= taipeiToday(), '請填寫今天或之前的實際繳款日。');
         bill.paidOn = input.date;
       }
       break;
+    }
+    case 'auto_settle': {
+      // Auto-debit bills are paid by the bank: on the matched debit date when statements show it, else on the due date.
+      const today = taipeiToday();
+      const raw = input.matches && typeof input.matches === 'object' ? input.matches as Record<string, unknown> : {};
+      const matches = Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => dateValid(entry[1]) && entry[1] <= today));
+      for (const bill of autoSettleCandidates(data, today, matches)) bill.paidOn = matches[bill.id] ?? bill.due;
+      break;
+    }
+    case 'statement_bill': {
+      // A card statement read from Drive: create its bill, or update it while still unpaid.
+      requireValue(titleValid(input.title) && validMonth(input.month) && dateValid(input.due) && amountValid(input.amount), '對帳單的帳單資料不完整。');
+      const title = input.title.trim();
+      const existing = data.bills.find(item => !item.voidedOn && item.source === 'card' && item.month === input.month && item.title === title);
+      if (existing) {
+        if (!existing.paidOn) { existing.amount = input.amount; existing.due = input.due; }
+      } else {
+        data.bills.push({ id: randomUUID(), title, month: input.month, due: input.due, amount: input.amount, source: 'card', autoDebit: input.autoDebit !== false });
+      }
+      reopen(data, input.month); break;
     }
     case 'schedule': {
       requireValue(titleValid(input.title) && validMonth(input.startMonth) && (input.endMonth === '' || input.endMonth == null || (validMonth(input.endMonth) && input.endMonth >= input.startMonth)), '請核對固定帳單名稱及起訖月份。');

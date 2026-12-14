@@ -59,27 +59,42 @@ export function parseReading(text: string): BillReading {
   return reading;
 }
 
-export async function readBill(options: { apiKey: string; model?: string; image: { type: string; bytes: Buffer }; fetch?: Fetch; base?: string }): Promise<BillReading> {
+/** One structured-output call: a file plus instructions in, the model's JSON text out. */
+async function generateJson(options: { apiKey: string; model?: string; file: { type: string; bytes: Buffer }; prompt: string; schema: object; fetch?: Fetch; base?: string; timeoutMs?: number; maxOutputTokens?: number }) {
   const call = options.fetch ?? fetch;
   const response = await call(`${options.base ?? GEMINI_BASE}/${modelPath(options.model || DEFAULT_GEMINI_MODEL)}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [
-        { inline_data: { mime_type: options.image.type, data: options.image.bytes.toString('base64') } },
-        { text: PROMPT },
+        { inline_data: { mime_type: options.file.type, data: options.file.bytes.toString('base64') } },
+        { text: options.prompt },
       ] }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA },
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: options.schema,
+        ...(options.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}) },
     }),
-    signal: AbortSignal.timeout(30_000),
-  }).catch(() => { throw new GeminiError('連不上 Gemini，請稍後再試。'); });
+    signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+  }).catch(error => { throw new GeminiError(error?.name === 'TimeoutError' ? 'Gemini 回應逾時，請稍後再試。' : '連不上 Gemini，請稍後再試。'); });
   const body = await response.text();
   if (!response.ok) throw failure(response.status, body);
-  let result: { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  let result: { candidates?: { finishReason?: string; content?: { parts?: { text?: string }[] } }[] };
   try { result = JSON.parse(body); } catch { throw new GeminiError('無法讀懂 Gemini 的回覆。'); }
-  const text = result.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? '';
-  if (!text) throw new GeminiError('Gemini 沒有回傳內容，可能照片無法辨識。');
-  return parseReading(text);
+  const candidate = result.candidates?.[0];
+  if (candidate?.finishReason === 'MAX_TOKENS') throw new GeminiError('文件內容太長，Gemini 沒有讀完。');
+  const text = candidate?.content?.parts?.map(part => part.text ?? '').join('') ?? '';
+  if (!text) throw new GeminiError('Gemini 沒有回傳內容，可能檔案無法辨識。');
+  return text;
+}
+
+export async function readBill(options: { apiKey: string; model?: string; image: { type: string; bytes: Buffer }; fetch?: Fetch; base?: string }): Promise<BillReading> {
+  return parseReading(await generateJson({ ...options, file: options.image, prompt: PROMPT, schema: SCHEMA }));
+}
+
+/** Reads every transaction of a statement PDF; the caller validates the result (lib/statements.ts). */
+export async function readStatementPdf(options: { apiKey: string; model?: string; pdf: Buffer; name: string; prompt: string; schema: object; fetch?: Fetch; base?: string }): Promise<unknown> {
+  const text = await generateJson({ ...options, file: { type: 'application/pdf', bytes: options.pdf }, prompt: options.prompt.replace('{{name}}', options.name),
+    timeoutMs: 55_000, maxOutputTokens: 65_536 });
+  try { return JSON.parse(text); } catch { throw new GeminiError('無法讀懂 Gemini 的回覆。'); }
 }
 
 /** Confirms the key works with the model, without sending any bill. */

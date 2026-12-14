@@ -16,7 +16,7 @@ const withSchema=url=>{const parsed=new URL(url);parsed.searchParams.set('option
 let pg,repo,store;
 test.before(async()=>{
   if(skip)return;
-  execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/repository.ts','--outDir',compiled,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig','--types','node','--esModuleInterop']);
+  execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/repository.ts','lib/imports.ts','--outDir',compiled,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig','--types','node','--esModuleInterop']);
   pg=require('pg');
   const admin=new pg.Client({connectionString:base});await admin.connect();await admin.query(`CREATE SCHEMA ${schema}`);await admin.end();
   Object.assign(process.env,{DATABASE_URL:withSchema(base),LEDGER_ID:'unit',LEDGER_DEFAULT_SALARY:'50000'});delete process.env.LEDGER_ALLOW_RESET;delete process.env.VERCEL;
@@ -41,7 +41,7 @@ test('a new database creates the schema and an empty household ledger',{skip},as
   const ledger=await repo.loadLedger();
   assert.deepEqual([ledger.bills.length,ledger.drafts.length,ledger.salary],[0,0,50000]);
   const tables=(await query(`SELECT table_name FROM information_schema.tables WHERE table_schema=$1 AND table_type='BASE TABLE' ORDER BY 1`,[schema])).map(row=>row.table_name);
-  assert.deepEqual(tables,['attachments','bills','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules']);
+  assert.deepEqual(tables,['app_settings','attachments','bank_transactions','bills','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules','statement_imports']);
   process.env.LEDGER_DEFAULT_SALARY='61000';
   try{assert.equal((await repo.loadLedger()).salary,61000);}finally{process.env.LEDGER_DEFAULT_SALARY='50000';}
 });
@@ -114,4 +114,33 @@ test('import script copies a local ledger and photos, and will not overwrite wit
     assert.throws(()=>run(),/已有 .* 次修改，未覆寫/);
     run('--force');assert.equal((await repo.loadLedger()).drafts.length,0);
   }finally{process.env.LEDGER_ID='unit';fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('statements from Drive are read, reviewed, imported once, and settle their card bill',{skip},async()=>{
+  const {spawn}=require('node:child_process');
+  const fake=spawn(process.execPath,[path.join(root,'tests/browser/fake-gemini.cjs'),'3119'],{stdio:'ignore'});
+  try{
+    for(let i=0;i<40;i++){try{if((await fetch('http://127.0.0.1:3119/health')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+    process.env.GEMINI_API_BASE='http://127.0.0.1:3119/v1beta';
+    const imports=require(path.join(compiled,'imports.js'));
+    await repo.saveGeminiSettings({apiKey:'AIzaE2Etest0000000000000000000000ok42'});
+    const pdf=(text,name)=>new File(['%PDF-1.4\n'+text],name,{type:'application/pdf'});
+    const card=await imports.receiveFile(pdf('card','測試銀行_2026年11月_信用卡電子帳單.pdf'),'drive-card');
+    const account=await imports.receiveFile(pdf('account','測試銀行_2026年12月_綜合對帳單.pdf'),'drive-account');
+    const securities=await imports.receiveFile(pdf('sec','丙證券_2026年11月_對帳單.pdf'),'drive-sec');
+    assert.equal(securities.needsReading,false);
+    assert.equal((await imports.receiveFile(pdf('card','copy.pdf'),null)).id,card.id);
+    await imports.readImport(card.id);await imports.readImport(account.id);
+    let list=await imports.listImports();
+    assert.deepEqual(list.items.map(item=>[item.status,item.retryable]),[['parsed',true],['parsed',true],['failed',false]]);
+    assert.ok(list.items[0].checks.every(check=>check.ok));
+    await imports.decideImport(card.id,'import','tester');await imports.decideImport(account.id,'import','tester');await imports.decideImport(securities.id,'skip','tester');
+    assert.deepEqual((await imports.listImports()).items,[]);
+    const rows=await query('SELECT statement_type, kind, amount::int FROM bank_transactions ORDER BY id');
+    assert.deepEqual(rows.map(row=>[row.statement_type,row.kind,row.amount]),[['credit_card','card_payment',800],['credit_card','normal',-1100],['credit_card','normal',-400],['account','normal',30000],['account','card_payment',-1500]]);
+    assert.deepEqual(await imports.filesToUpload([{id:'drive-card',name:'x'},{id:'new',name:'測試銀行_2026年12月_綜合對帳單.pdf'},{id:'other',name:'other.pdf'}]),['other']);
+    await assert.rejects(imports.decideImport(card.id,'import','tester'),/已處理過/);
+    const bill=(await repo.loadLedger()).bills.find(item=>item.title==='測試信用卡');
+    assert.deepEqual([bill.amount,bill.due,bill.autoDebit,bill.paidOn],[1500,'2026-12-10',true,'2026-12-10']);
+  }finally{fake.kill();delete process.env.GEMINI_API_BASE;}
 });

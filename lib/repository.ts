@@ -4,7 +4,7 @@ import type { Bill, Draft, Entry, Schedule, Snapshot } from './model';
 import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
 import { apply, directory, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
-import { shiftMonth, taipeiToday } from './summary';
+import { autoSettleCandidates, needsPayment, shiftMonth, taipeiToday } from './summary';
 import type { AssetData } from './assets';
 import type { CashflowData } from './cashflow';
 import { decryptSecret, encryptSecret, keyHint, type GeminiSettings } from './settings';
@@ -25,7 +25,7 @@ export function storageMode(env: Record<string, string | undefined> = process.en
 }
 export class StorageUnavailable extends Error { constructor() { super('尚未設定資料庫，暫時無法讀取帳本。'); } }
 
-const ledgerId = () => process.env.LEDGER_ID?.trim() || 'household';
+export const ledgerId = () => process.env.LEDGER_ID?.trim() || 'household';
 /** Erasing a ledger is for automated tests only and must be switched on explicitly. */
 export const resetAllowed = () => process.env.LEDGER_ALLOW_RESET === '1';
 export { emptyLedger };
@@ -253,7 +253,7 @@ async function saveSnapshot(client: PoolClient, id: string, before: Snapshot, da
     const original = item.original;
     return [item.id, id, item.title, item.month, item.due || null, toCents(item.amount), item.source,
       item.manual === true, item.amountUnfilled === true, item.coveredByCard === true, item.autoDebit === true,
-      item.scheduleId ?? null, item.attachmentId ?? null,
+      item.scheduleId || null, item.attachmentId || null,
       original?.title ?? null, original?.month ?? null, original?.due || null,
       original ? toCents(original.amount) : null, index, ...extra];
   };
@@ -331,6 +331,8 @@ async function ready() {
   })().catch(error => { globalForDb.ledgerSchema = undefined; throw error; });
   return globalForDb.ledgerSchema;
 }
+/** The shared pool once the schema is ready (Postgres mode only). */
+export async function database() { await ready(); return pool(); }
 /**
  * Create the household row (and the legacy ledgers anchor row, which
  * ledger_events and attachments still reference) when they do not exist yet.
@@ -347,17 +349,47 @@ async function ensureHousehold(id: string) {
     [id, JSON.stringify(seed)]);
 }
 
+/**
+ * Bank debits that pay auto-debit bills: an account withdrawal of exactly the bill's amount
+ * within a week of its due date (closest first). Only statements imported into the database count.
+ */
+async function debitMatches(data: Snapshot): Promise<Record<string, string>> {
+  const bills = data.bills.filter(bill => needsPayment(bill) && bill.autoDebit && bill.due);
+  if (!bills.length) return {};
+  const exists = await pool().query<{ t: string | null }>("SELECT to_regclass('bank_transactions')::text AS t");
+  if (!exists.rows[0]?.t) return {};
+  const { rows } = await pool().query<{ id: string; day: string }>(
+    `SELECT DISTINCT ON (b.id) b.id, to_char(t.txn_date, 'YYYY-MM-DD') AS day
+     FROM jsonb_to_recordset($1::jsonb) AS b(id text, amount numeric, due date)
+     JOIN bank_transactions t ON t.statement_type = 'account' AND t.amount = -b.amount
+       AND t.txn_date BETWEEN b.due - 7 AND b.due + 7
+     ORDER BY b.id, abs(t.txn_date - b.due), t.txn_date`,
+    [JSON.stringify(bills.map(bill => ({ id: bill.id, amount: bill.amount, due: bill.due })))]);
+  return Object.fromEntries(rows.map(row => [row.id, row.day]));
+}
+
 export async function loadLedger() {
   const mode = storageMode();
   if (mode === 'unavailable') throw new StorageUnavailable();
-  if (mode === 'file') return present(readFile());
+  if (mode === 'file') {
+    const stored = readFile();
+    if (autoSettleCandidates(stored, taipeiToday()).length) return present(mutateFile({ action: 'auto_settle' }));
+    return present(stored);
+  }
+  const loaded = await loadPostgres();
+  const matches = await debitMatches(loaded);
+  if (autoSettleCandidates(loaded, taipeiToday(), matches).length) return runAction({ action: 'auto_settle', matches }, 'auto-settle');
+  return present(withConfiguredSalary(loaded));
+}
+
+async function loadPostgres(): Promise<Snapshot> {
   await ready(); const id = ledgerId(); await ensureHousehold(id);
   const client = await pool().connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
     const data = await loadSnapshot(client, id);
     await client.query('COMMIT');
-    return present(withConfiguredSalary(data));
+    return data;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -476,7 +508,7 @@ export async function loadAttachment(attachmentId: string): Promise<{ name: stri
 // before storage and never leave the server; the page only sees a hint.
 // ---------------------------------------------------------------------------
 const settingsFile = () => join(directory, 'settings.json');
-async function readSettings(): Promise<Record<string, string>> {
+export async function readSettings(): Promise<Record<string, string>> {
   const mode = storageMode();
   if (mode === 'unavailable') throw new StorageUnavailable();
   if (mode === 'file') return existsSync(settingsFile()) ? JSON.parse(readFileSync(settingsFile(), 'utf8')) : {};
@@ -484,7 +516,7 @@ async function readSettings(): Promise<Record<string, string>> {
   const { rows } = await pool().query<{ name: string; value: string }>('SELECT name, value FROM app_settings WHERE ledger_id = $1', [ledgerId()]);
   return Object.fromEntries(rows.map(row => [row.name, row.value]));
 }
-async function writeSettings(changes: Record<string, string | null>) {
+export async function writeSettings(changes: Record<string, string | null>) {
   const mode = storageMode();
   if (mode === 'unavailable') throw new StorageUnavailable();
   if (mode === 'file') {
