@@ -77,6 +77,16 @@ test('a new ledger is empty and a bill photo starts a blank draft',()=>{
   mutate({action:'photo_draft',month:'2026-11',attachmentId:id,title:'',amount:-1,due:'2026-02-30'});
   const read3=read().drafts[2];
   assert.deepEqual([read3.title,read3.amount,read3.due,read3.amountUnfilled],['',0,'',true]);
+  const photo=path.join(process.env.LEDGER_DATA_DIR,'attachments',id+'.json');
+  mutate({action:'delete_draft',id:read().drafts[0].id});mutate({action:'delete_draft',id:read().drafts[0].id});
+  assert.ok(fs.existsSync(photo),'a photo another draft still uses stays');
+  mutate({action:'confirm',id:read().drafts[0].id,title:'電費',month:'2026-11',due:'2026-12-02',amount:880,source:'paper'});assert.equal(read().bills[0].attachmentId,id);
+  mutate({action:'photo_draft',month:'2026-11',attachmentId:id});mutate({action:'delete_draft',id:read().drafts.at(-1).id});
+  assert.ok(fs.existsSync(photo),'a confirmed bill keeps its photo');
+  const other='1f8fad5b-d9cb-469f-a165-70867728950e',otherPhoto=path.join(process.env.LEDGER_DATA_DIR,'attachments',other);
+  fs.writeFileSync(otherPhoto+'.json','{}');fs.writeFileSync(otherPhoto,'x');
+  mutate({action:'photo_draft',month:'2026-11',attachmentId:other});mutate({action:'delete_draft',id:read().drafts.at(-1).id});
+  assert.equal(fs.existsSync(otherPhoto)||fs.existsSync(otherPhoto+'.json'),false,'a deleted draft takes its photo with it');
   assert.throws(()=>mutate({action:'sync'}),/無法識別/);assert.throws(()=>mutate({action:'paper',title:'中華電信',month:'2026-11'}),/無法識別/);
 });
 

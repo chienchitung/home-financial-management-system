@@ -3,7 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { Bill, Draft, Entry, Schedule, Snapshot } from './model';
 import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
-import { apply, directory, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
+import { apply, directory, orphanedAttachment, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
 import { autoSettleCandidates, needsPayment, shiftMonth, taipeiToday } from './summary';
 import type { AssetData } from './assets';
 import type { CashflowData } from './cashflow';
@@ -477,6 +477,8 @@ export async function runAction(input: Record<string, unknown>, actor?: string) 
     const data = apply(withConfiguredSalary(JSON.parse(JSON.stringify(stored)) as Snapshot), input, { attachmentExists: () => known });
     const version = rows[0].version + 1;
     await saveSnapshot(client, id, stored, data, version, actor);
+    const orphan = orphanedAttachment(stored, input, data);
+    if (orphan) await client.query('DELETE FROM attachments WHERE id = $1 AND ledger_id = $2', [orphan, id]);
     await client.query('INSERT INTO ledger_events (ledger_id, action, actor, version) VALUES ($1, $2, $3, $4)', [id, String(input.action), actor ?? null, version]);
     await client.query('COMMIT');
     return present(data);

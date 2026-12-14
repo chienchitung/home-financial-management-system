@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { type Draft, type Ledger, type Schedule, type Snapshot } from './model';
@@ -60,10 +60,24 @@ function billFields(data: Snapshot, input: Record<string, unknown>, bill: Draft)
 export type ApplyOptions = { attachmentExists: (id: string) => boolean };
 const fileAttachmentExists = (id: string) => existsSync(join(directory, 'attachments', id + '.json'));
 
+/**
+ * The photo a deleted draft leaves behind, if nothing else still uses it.
+ * Saved and removed bills keep their photos; only a draft deleted outright drops its own.
+ */
+export function orphanedAttachment(before: Snapshot, input: Record<string, unknown>, after: Snapshot) {
+  if (input.action !== 'delete_draft') return undefined;
+  const id = before.drafts.find(item => item.id === input.id)?.attachmentId;
+  return id && !JSON.stringify(after).includes(id) ? id : undefined;
+}
+
 /** Local JSON storage: read, apply and save in one step. */
 export function mutate(input: Record<string, unknown>) {
-  const data = apply(read(), input, { attachmentExists: fileAttachmentExists });
-  save(data); return input.action === 'reset' ? read() : data;
+  const before = read();
+  const data = apply(JSON.parse(JSON.stringify(before)) as Snapshot, input, { attachmentExists: fileAttachmentExists });
+  save(data);
+  const orphan = orphanedAttachment(before, input, data);
+  if (orphan) for (const name of [orphan, orphan + '.json']) rmSync(join(directory, 'attachments', name), { force: true });
+  return input.action === 'reset' ? read() : data;
 }
 
 /** Business rules only; storage-independent. Mutates and returns `data` (a fresh ledger for reset). */

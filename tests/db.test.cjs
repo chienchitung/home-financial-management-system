@@ -95,6 +95,8 @@ test('attachments round-trip and stay scoped to their ledger',{skip},async()=>{
     await assert.rejects(repo.loadAttachment(id),/找不到原檔/);
     await assert.rejects(repo.runAction({action:'photo_draft',month,attachmentId:id}),/照片不存在/);
   }finally{process.env.LEDGER_ID='unit';}
+  await repo.runAction({action:'delete_draft',id:ledger.drafts.at(-1).id});
+  await assert.rejects(repo.loadAttachment(id),/找不到原檔/);
 });
 
 test('two ledgers in one database each keep their own salary entry for the same month',{skip},async()=>{
