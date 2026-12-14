@@ -274,3 +274,32 @@ test('assets tab totals each institution and shows an earlier month on click', a
   await expect(total).toContainText('NT$ 600,000');await expect(list).not.toContainText('丙銀行');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
 });
+
+test('bill reading: save a Gemini key in settings, read a photo, then remove the key', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'設定',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'設定'});
+  await expect(dialog.getByRole('status').first()).toContainText('尚未設定');
+  await dialog.getByLabel('API key').fill('AIzaWRONG000000000000000000000000000');
+  await dialog.getByRole('button',{name:'儲存並測試'}).click();
+  await expect(dialog.getByRole('alert')).toContainText('無效');
+  await dialog.getByLabel('API key').fill('AIzaE2Etest0000000000000000000000ok42');
+  await dialog.getByRole('button',{name:'儲存並測試'}).click();
+  await expect(dialog.locator('.settings-status')).toContainText('已設定（尾碼 ••••ok42）');
+  await expect(dialog.getByLabel('換成新的 API key')).toHaveValue('');
+  try{
+    await dialog.getByRole('button',{name:'關閉設定'}).click();await expect(dialog).toBeHidden();
+    await page.getByRole('button',{name:'帳單',exact:true}).click();
+    const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+    await page.getByLabel('上傳帳單照片').setInputFiles({name:'water.png',mimeType:'image/png',buffer:image});
+    await expect(page.locator('.floating-notice')).toContainText('已辨識照片內容');
+    const editor=page.getByRole('region',{name:'核對草稿'});
+    await expect(editor.getByLabel('帳單名稱')).toHaveValue('測試水費');
+    await expect(editor.getByLabel('應繳金額',{exact:true})).toHaveValue('456');
+    await expect(editor.getByLabel('繳費期限')).toHaveValue('');
+  }finally{
+    await page.getByRole('button',{name:'設定',exact:true}).click();
+    await dialog.getByRole('button',{name:'移除 key'}).click();
+    await expect(dialog.locator('.settings-status')).toContainText('尚未設定');
+  }
+});

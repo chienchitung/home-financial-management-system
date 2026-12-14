@@ -97,11 +97,15 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
       reopen(data, oldMonth, draft.month); break;
     }
     case 'photo_draft': {
-      // A photographed bill becomes a blank draft beside its photo; the user types what it says.
+      // A photographed bill becomes a draft beside its photo; the user checks or types what it says.
       requireValue(validMonth(input.month), '請選擇月份。');
       const attachmentId = input.attachmentId;
       requireValue(typeof attachmentId === 'string' && /^[a-f0-9-]{36}$/.test(attachmentId) && options.attachmentExists(attachmentId), '照片不存在，請重新上傳。');
-      data.drafts.push({ id: randomUUID(), title: '', month: input.month, due: '', amount: 0, source: 'paper', manual: true, amountUnfilled: true, attachmentId });
+      // Fields read from the photo (when bill reading is set up) are only suggestions the user still confirms.
+      const title = typeof input.title === 'string' && titleValid(input.title) ? input.title.trim() : '';
+      const amount = amountValid(input.amount) && input.amount > 0 ? input.amount : undefined;
+      const due = dateValid(input.due) ? input.due : '';
+      data.drafts.push({ id: randomUUID(), title, month: input.month, due, amount: amount ?? 0, source: 'paper', manual: true, amountUnfilled: amount === undefined, attachmentId });
       reopen(data, input.month);
       break;
     }

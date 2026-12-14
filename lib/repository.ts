@@ -3,10 +3,14 @@ import { Pool, type PoolClient } from 'pg';
 import type { Bill, Draft, Entry, Schedule, Snapshot } from './model';
 import { SCHEMA_SQL } from './db-schema';
 import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAttachment, saveAttachment as saveFileAttachment } from './attachments';
-import { apply, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
+import { apply, directory, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
 import { shiftMonth, taipeiToday } from './summary';
 import type { AssetData } from './assets';
 import type { CashflowData } from './cashflow';
+import { decryptSecret, encryptSecret, keyHint, type GeminiSettings } from './settings';
+import { DEFAULT_GEMINI_MODEL } from './gemini';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Storage selection:
@@ -423,7 +427,7 @@ export async function runAction(input: Record<string, unknown>, actor?: string) 
     await client.query('BEGIN');
     const { rows } = await client.query<{ version: number }>('SELECT version FROM households WHERE id = $1 FOR UPDATE', [id]);
     let known = false;
-    if (input.action === 'paper' && typeof input.attachmentId === 'string' && /^[a-f0-9-]{36}$/.test(input.attachmentId)) {
+    if (input.action === 'photo_draft' && typeof input.attachmentId === 'string' && /^[a-f0-9-]{36}$/.test(input.attachmentId)) {
       known = (await client.query('SELECT 1 FROM attachments WHERE id = $1 AND ledger_id = $2', [input.attachmentId, id])).rowCount === 1;
     }
     const stored = await loadSnapshot(client, id);
@@ -465,6 +469,59 @@ export async function loadAttachment(attachmentId: string): Promise<{ name: stri
     'SELECT name, type, bytes FROM attachments WHERE id = $1 AND ledger_id = $2', [attachmentId, ledgerId()]);
   if (!rows[0] || !attachmentTypes.includes(rows[0].type)) throw attachmentError();
   return rows[0];
+}
+
+// ---------------------------------------------------------------------------
+// Settings saved from the settings page (per ledger). Secrets are encrypted
+// before storage and never leave the server; the page only sees a hint.
+// ---------------------------------------------------------------------------
+const settingsFile = () => join(directory, 'settings.json');
+async function readSettings(): Promise<Record<string, string>> {
+  const mode = storageMode();
+  if (mode === 'unavailable') throw new StorageUnavailable();
+  if (mode === 'file') return existsSync(settingsFile()) ? JSON.parse(readFileSync(settingsFile(), 'utf8')) : {};
+  await ready();
+  const { rows } = await pool().query<{ name: string; value: string }>('SELECT name, value FROM app_settings WHERE ledger_id = $1', [ledgerId()]);
+  return Object.fromEntries(rows.map(row => [row.name, row.value]));
+}
+async function writeSettings(changes: Record<string, string | null>) {
+  const mode = storageMode();
+  if (mode === 'unavailable') throw new StorageUnavailable();
+  if (mode === 'file') {
+    const current = await readSettings();
+    for (const [name, value] of Object.entries(changes)) { if (value === null) delete current[name]; else current[name] = value; }
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(settingsFile(), JSON.stringify(current, null, 2), { mode: 0o600 }); chmodSync(settingsFile(), 0o600);
+    return;
+  }
+  await ready();
+  for (const [name, value] of Object.entries(changes)) {
+    if (value === null) await pool().query('DELETE FROM app_settings WHERE ledger_id = $1 AND name = $2', [ledgerId(), name]);
+    else await pool().query(`INSERT INTO app_settings (ledger_id, name, value) VALUES ($1, $2, $3)
+      ON CONFLICT (ledger_id, name) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [ledgerId(), name, value]);
+  }
+}
+
+/** The key and model used to read bills: a key saved on the settings page wins over GEMINI_API_KEY. */
+export async function geminiConfig(): Promise<{ apiKey?: string; model: string; settings: GeminiSettings }> {
+  const saved = await readSettings();
+  const model = saved.gemini_model || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  if (saved.gemini_api_key) {
+    const apiKey = decryptSecret(saved.gemini_api_key);
+    if (apiKey) return { apiKey, model, settings: { source: 'settings', hint: keyHint(apiKey), model } };
+    const fallback = process.env.GEMINI_API_KEY?.trim();
+    return { apiKey: fallback || undefined, model, settings: { source: fallback ? 'environment' : 'none', hint: fallback ? keyHint(fallback) : undefined, model, unreadable: true } };
+  }
+  const fromEnv = process.env.GEMINI_API_KEY?.trim();
+  if (fromEnv) return { apiKey: fromEnv, model, settings: { source: 'environment', hint: keyHint(fromEnv), model } };
+  return { model, settings: { source: 'none', model } };
+}
+
+export async function saveGeminiSettings(changes: { apiKey?: string | null; model?: string | null }) {
+  const update: Record<string, string | null> = {};
+  if (changes.apiKey !== undefined) update.gemini_api_key = changes.apiKey === null ? null : encryptSecret(changes.apiKey);
+  if (changes.model !== undefined) update.gemini_model = changes.model;
+  await writeSettings(update);
 }
 
 /** Maps an error to an HTTP response: fixable input → 400, missing storage → 503, anything else → 500 (logged). */

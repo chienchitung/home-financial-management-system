@@ -9,6 +9,7 @@ import { AssetsOverview } from './assets-overview';
 import { CashflowOverview } from './cashflow-overview';
 import { FormSafety, TrackedForm, useFormSafety } from './form-safety';
 import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
+import { SettingsDialog } from './settings-dialog';
 import { BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './bill-manager';
 
 const sections = [
@@ -31,10 +32,12 @@ function LedgerApp() {
   const [today,setToday]=useState('');
   const [review,setReview]=useState<{record:Draft;editing:boolean}>();
   const [uploading,setUploading]=useState(false);
+  const [reading,setReading]=useState(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [error,setError]=useState(false);
   const [settingsOpen,setSettingsOpen]=useState(false);
+  const [preferencesOpen,setPreferencesOpen]=useState(false);
   const [account,setAccount]=useState<{name:string;email:string}|null>(null);
   const [storage,setStorage]=useState('');
   useEffect(()=>{
@@ -94,11 +97,19 @@ function LedgerApp() {
       if(response.status===401){window.location.href='/login';return;}
       const result=await response.json().catch(()=>({error:response.status===413?'照片太大，請縮小後再上傳。':'照片上傳失敗，請稍後再試。'}));
       if(!response.ok)throw new Error(result.error);
-      setBusy(false);setUploading(false);
-      const ledger=await send('photo_draft',{month,attachmentId:result.id},'照片已上傳，請對照照片填寫帳單。');
+      setUploading(false);setReading(true);
+      // Read the photo when bill reading is set up; any failure falls back to typing it in.
+      const read:{ok:boolean;skipped?:boolean;error?:string;reading?:{title?:string;amount?:number;due?:string}}=await fetch(`/api/attachments/${result.id}/read`,{method:'POST'}).then(async answer=>({ok:answer.ok,...await answer.json().catch(()=>({}))})).catch(()=>({ok:false,error:'辨識失敗'}));
+      setReading(false);setBusy(false);
+      const fields=read.ok&&read.reading?read.reading:{};
+      const found=fields.title!==undefined||fields.amount!==undefined||fields.due!==undefined;
+      const note=read.skipped?'照片已上傳，請對照照片填寫帳單。（可在「設定」加入 Gemini API key 自動辨識）'
+        :found?'已辨識照片內容，請核對後確認。'
+        :`${read.error||'照片看不清楚'}，請對照照片填寫帳單。`;
+      const ledger=await send('photo_draft',{month,attachmentId:result.id,title:fields.title,amount:fields.amount,due:fields.due},note);
       const draft=ledger?.drafts.find(item=>item.attachmentId===result.id);if(draft)openDraft(draft);
     }catch(cause){setError(true);setMessage(cause instanceof Error?cause.message:'照片上傳失敗');}
-    finally{setBusy(false);setUploading(false);}
+    finally{setBusy(false);setUploading(false);setReading(false);}
   }
   const report=data&&month?summarize(data,month):undefined;
   const prevReport=data&&month?summarize(data,shiftMonth(month,-1)):undefined;
@@ -166,11 +177,12 @@ function LedgerApp() {
     <div className="brand"><span><Icon name="brand"/></span><div>家用帳本<small>HOUSEHOLD LEDGER</small></div></div>
     <nav aria-label="主要導覽">{sections.map(item=><button key={item.title} className={tab===item.title?'active':''} aria-current={tab===item.title?'page':undefined} disabled={busy} onClick={()=>navigate(item.title)}><Icon name={item.icon}/><span>{item.title}</span></button>)}</nav>
     <div className="side-note">
+      <button type="button" className="settings-button" aria-label="設定" title="設定" disabled={busy} onClick={()=>setPreferencesOpen(true)}><Icon name="settings"/><span>設定</span></button>
       {storage&&<p className="storage"><span className={'dot '+(storage==='postgres'?'online':'')} aria-hidden="true"/>{storage==='postgres'?<><b>雲端同步</b><span>家人共用同一本帳本</span></>:<><b>本機儲存</b><span>資料只存在這台電腦</span></>}</p>}
       {account&&<div className="account"><span className="avatar" aria-hidden="true">{account.name.slice(0,1)}</span><div><b>{account.name}</b><span>{account.email}</span></div>
         <form method="post" action="/api/auth/logout" onSubmit={event=>{const form=event.currentTarget;event.preventDefault();guard(()=>form.submit());}}><button className="text-button" disabled={busy}>登出</button></form></div>}
     </div>
-  </aside><main>
+  </aside><SettingsDialog open={preferencesOpen} close={()=>setPreferencesOpen(false)}/><main>
     <header className="page-header">
       <div><h1>{current.heading}</h1><p className="page-sub">{current.subtitle}</p></div>
       {data&&report&&tab!=='總覽'&&tab!=='資產'&&<div className="month-nav" role="group" aria-label="切換月份">
@@ -206,7 +218,7 @@ function LedgerApp() {
               <small>{[scheduleCount?`固定帳單已收到 ${expected.length-missing.length}／${expected.length} 份`:'',`已計入 ${money(report.expenses)}`].filter(Boolean).join(' · ')}</small></div>
               <div className="toolbar">
                 <button className="primary" disabled={busy} onClick={addManualBill}><Icon name="plus"/>新增帳單</button>
-                <label className={'button upload-button'+(busy?' is-disabled':'')}><Icon name="camera"/>{uploading?'照片上傳中…':'上傳帳單照片'}
+                <label className={'button upload-button'+(busy?' is-disabled':'')}><Icon name="camera"/>{uploading?'照片上傳中…':reading?'正在辨識帳單…':'上傳帳單照片'}
                   <input type="file" className="visually-hidden" disabled={busy} accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                     onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)guard(()=>addPhotoBill(file));}}/></label>
                 <button disabled={busy} aria-expanded={settingsOpen} onClick={()=>settingsOpen?guard(()=>setSettingsOpen(false),document.querySelector<HTMLFormElement>('#fixed-settings form')):navigate('帳單','fixed-settings')}>固定帳單設定（{scheduleCount}）</button>

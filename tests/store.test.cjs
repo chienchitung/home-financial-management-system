@@ -71,5 +71,11 @@ test('a new ledger is empty and a bill photo starts a blank draft',()=>{
   mutate({action:'photo_draft',month:'2026-11',attachmentId:id});
   const draft=read().drafts[0];
   assert.equal(draft.attachmentId,id);assert.equal(draft.title,'');assert.equal(draft.amountUnfilled,true);assert.equal(draft.manual,true);
+  mutate({action:'photo_draft',month:'2026-11',attachmentId:id,title:' 電費 ',amount:880,due:'2026-12-02'});
+  const read2=read().drafts[1];
+  assert.deepEqual([read2.title,read2.amount,read2.due,read2.amountUnfilled],['電費',880,'2026-12-02',false]);
+  mutate({action:'photo_draft',month:'2026-11',attachmentId:id,title:'',amount:-1,due:'2026-02-30'});
+  const read3=read().drafts[2];
+  assert.deepEqual([read3.title,read3.amount,read3.due,read3.amountUnfilled],['',0,'',true]);
   assert.throws(()=>mutate({action:'sync'}),/無法識別/);assert.throws(()=>mutate({action:'paper',title:'中華電信',month:'2026-11'}),/無法識別/);
 });

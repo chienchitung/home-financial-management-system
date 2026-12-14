@@ -175,6 +175,14 @@ CREATE TABLE IF NOT EXISTS completed_months (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (household_id, month)
 );
+-- Per-ledger settings such as the bill-reading API key (stored encrypted, see lib/settings.ts).
+CREATE TABLE IF NOT EXISTS app_settings (
+  ledger_id text NOT NULL,
+  name text NOT NULL,
+  value text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ledger_id, name)
+);
 -- Reading views: amounts shown in NT$ for humans browsing Neon Tables.
 CREATE OR REPLACE VIEW v_bills AS
 SELECT household_id, id, title, month, amount_cents / 100 AS amount_nt,
