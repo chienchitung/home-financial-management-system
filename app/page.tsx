@@ -106,14 +106,18 @@ function LedgerApp() {
       if(!response.ok)throw new Error(result.error);
       setUploading(false);setReading(true);
       // Read the photo when bill reading is set up; any failure falls back to typing it in.
-      const read:{ok:boolean;skipped?:boolean;error?:string;reading?:{title?:string;amount?:number;due?:string}}=await fetch(`/api/attachments/${result.id}/read`,{method:'POST'}).then(async answer=>({ok:answer.ok,...await answer.json().catch(()=>({}))})).catch(()=>({ok:false,error:'辨識失敗'}));
+      const read:{ok:boolean;skipped?:boolean;error?:string;reading?:{title?:string;amount?:number;due?:string;month?:string}}=await fetch(`/api/attachments/${result.id}/read`,{method:'POST'}).then(async answer=>({ok:answer.ok,...await answer.json().catch(()=>({}))})).catch(()=>({ok:false,error:'辨識失敗'}));
       setReading(false);setBusy(false);
       const fields=read.ok&&read.reading?read.reading:{};
       const found=fields.title!==undefined||fields.amount!==undefined||fields.due!==undefined;
+      // File the bill under the month printed on it, not the month on screen.
+      const billMonth=fields.month||month;
+      const moved=billMonth!==month?`，帳單月份是 ${Number(billMonth.slice(0,4))} 年 ${Number(billMonth.slice(5))} 月，已切換到該月`:'';
       const note=read.skipped?'照片已上傳，請對照照片填寫帳單。（可在「設定」加入 Gemini API key 自動辨識）'
-        :found?'已辨識照片內容，請核對後確認。'
+        :found?`已辨識照片內容${moved}，請核對後確認。`
         :`${read.error||'照片看不清楚'}，請對照照片填寫帳單。`;
-      const ledger=await send('photo_draft',{month,attachmentId:result.id,title:fields.title,amount:fields.amount,due:fields.due},note);
+      const ledger=await send('photo_draft',{month:billMonth,attachmentId:result.id,title:fields.title,amount:fields.amount,due:fields.due},note);
+      if(billMonth!==month)setMonth(billMonth);
       const draft=ledger?.drafts.find(item=>item.attachmentId===result.id);if(draft)openDraft(draft);
     }catch(cause){setError(true);setMessage(cause instanceof Error?cause.message:'照片上傳失敗');}
     finally{setBusy(false);setUploading(false);setReading(false);}
