@@ -142,5 +142,13 @@ test('statements from Drive are read, reviewed, imported once, and settle their 
     await assert.rejects(imports.decideImport(card.id,'import','tester'),/已處理過/);
     const bill=(await repo.loadLedger()).bills.find(item=>item.title==='測試信用卡');
     assert.deepEqual([bill.amount,bill.due,bill.autoDebit,bill.paidOn],[1500,'2026-12-10',true,'2026-12-10']);
+    // The same lines already in the ledger from a full-year export, under a shorter bank name, still count as duplicates.
+    await query("UPDATE bank_transactions SET bank='測試', statement_month='2026', source_file='測試_全年明細.pdf' WHERE statement_type='account'");
+    const again=await imports.receiveFile(pdf('account again','測試銀行_2026年12月_對帳單.pdf'),'drive-again','測試銀行_2026年12月_對帳單.pdf');
+    await imports.readImport(again.id);
+    const item=(await imports.listImports()).items.find(entry=>entry.id===again.id);
+    assert.equal(item.name,'測試銀行_2026年12月_對帳單.pdf');
+    assert.match(item.checks[0].detail,/2 筆交易中有 2 筆.*測試_全年明細\.pdf/);
+    await assert.rejects(imports.decideImport(again.id,'import','tester'),/重複計算/);
   }finally{fake.kill();delete process.env.GEMINI_API_BASE;}
 });

@@ -34,7 +34,7 @@ function syncStatements() {
     if (sent > 0) Utilities.sleep(8000); // pace uploads so the reading service is not rate-limited
     var response = UrlFetchApp.fetch(url + '/api/sync/files', {
       method: 'post', headers: headers, muteHttpExceptions: true,
-      payload: { file: file.getBlob().setName(file.getName()), driveFileId: file.getId() }
+      payload: { file: file.getBlob().setName(file.getName()), driveFileId: file.getId(), name: file.getName() }
     });
     if (response.getResponseCode() >= 300) console.warn(file.getName() + '：' + response.getContentText());
     else sent++;

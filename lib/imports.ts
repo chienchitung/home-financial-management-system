@@ -69,12 +69,12 @@ export async function filesToUpload(files: { id: string; name: string }[]) {
 }
 
 /** Stores one PDF. Returns the import id and whether it still needs reading. */
-export async function receiveFile(file: File, driveFileId: string | null) {
+export async function receiveFile(file: File, driveFileId: string | null, fileName?: string | null) {
   requireDatabase();
   if (file.size > MAX_PDF_BYTES) throw new LedgerError('PDF 超過 4 MB，請手動處理。');
   const bytes = Buffer.from(await file.arrayBuffer());
   if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw new LedgerError('只接受 PDF 檔案。');
-  const name = (file.name || 'statement.pdf').slice(0, 255);
+  const name = (fileName?.trim() || file.name || 'statement.pdf').slice(0, 255);
   const db = await database();
   const sha = hash(bytes);
   const existing = await db.query<{ id: string; status: string }>('SELECT id, status FROM statement_imports WHERE ledger_id = $1 AND sha256 = $2', [ledgerId(), sha]);
@@ -95,14 +95,39 @@ export async function receiveFile(file: File, driveFileId: string | null) {
 }
 
 // --- Reading ---------------------------------------------------------------
+type Queryable = { query: Awaited<ReturnType<typeof database>>['query'] };
+const BANK_KEY = "regexp_replace(bank, '(商業)?銀行$', '')";
+
+/**
+ * Finds lines of this statement that the ledger already has from another file of the same bank
+ * (same amount within three days), e.g. a monthly statement covered by an earlier full-year export.
+ */
+async function overlap(db: Queryable, statement: Statement) {
+  const { rows } = await db.query<{ month_count: string; month_files: string | null; matched: string; files: string | null; bank: string | null }>(
+    `WITH lines AS (SELECT * FROM jsonb_to_recordset($4::jsonb) AS r(txn_date date, amount numeric))
+     SELECT
+       (SELECT count(*) FROM bank_transactions WHERE ${BANK_KEY} = regexp_replace($1, '(商業)?銀行$', '') AND statement_type = $2 AND statement_month = $3)::text AS month_count,
+       (SELECT string_agg(DISTINCT source_file, '、') FROM bank_transactions WHERE ${BANK_KEY} = regexp_replace($1, '(商業)?銀行$', '') AND statement_type = $2 AND statement_month = $3) AS month_files,
+       (SELECT count(*) FROM lines l WHERE EXISTS (SELECT 1 FROM bank_transactions b WHERE ${BANK_KEY.replace('bank', 'b.bank')} = regexp_replace($1, '(商業)?銀行$', '')
+          AND b.statement_type = $2 AND abs(b.amount) = abs(l.amount) AND b.txn_date BETWEEN l.txn_date - 3 AND l.txn_date + 3))::text AS matched,
+       (SELECT string_agg(DISTINCT b.source_file, '、') FROM lines l JOIN bank_transactions b ON ${BANK_KEY.replace('bank', 'b.bank')} = regexp_replace($1, '(商業)?銀行$', '')
+          AND b.statement_type = $2 AND abs(b.amount) = abs(l.amount) AND b.txn_date BETWEEN l.txn_date - 3 AND l.txn_date + 3) AS files,
+       (SELECT bank FROM bank_transactions WHERE ${BANK_KEY} = regexp_replace($1, '(商業)?銀行$', '') GROUP BY bank ORDER BY count(*) DESC LIMIT 1) AS bank`,
+    [statement.bank, statement.statementType, statement.statementMonth,
+      JSON.stringify(statement.rows.map(row => ({ txn_date: row.txnDate, amount: row.amount })))]);
+  const row = rows[0];
+  const monthCount = Number(row?.month_count ?? 0), matched = Number(row?.matched ?? 0);
+  const message = monthCount
+    ? `${statement.bank} ${statement.statementMonth} 已有 ${monthCount} 筆交易（${row.month_files}），匯入會重複計算。`
+    : matched && matched * 2 >= statement.rows.length
+      ? `這份的 ${statement.rows.length} 筆交易中有 ${matched} 筆帳本裡已經有了（${row.files}），匯入會重複計算。`
+      : undefined;
+  return { message, bank: row?.bank ?? null };
+}
+
 async function duplicateCheck(statement: Statement): Promise<StatementCheck | undefined> {
-  const db = await database();
-  const { rows } = await db.query<{ count: string; files: string | null }>(
-    `SELECT count(*)::text AS count, string_agg(DISTINCT source_file, '、') AS files FROM bank_transactions
-     WHERE bank = $1 AND statement_type = $2 AND statement_month = $3`,
-    [statement.bank, statement.statementType, statement.statementMonth]);
-  const count = Number(rows[0]?.count ?? 0);
-  return count ? { label: '重複匯入', ok: false, detail: `${statement.bank} ${statement.statementMonth} 已有 ${count} 筆交易（${rows[0].files}），匯入會重複計算。` } : undefined;
+  const { message } = await overlap(await database(), statement);
+  return message ? { label: '重複匯入', ok: false, detail: message } : undefined;
 }
 
 /** Reads a received PDF with Gemini and stores the result for review. Never throws for reading problems. */
@@ -160,6 +185,11 @@ export async function listImports(): Promise<{ available: boolean; items: Import
   const { rows } = await db.query(
     `SELECT id, name, status, to_char(created_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI') AS created_at, error, note, statement, checks
      FROM statement_imports WHERE ledger_id = $1 AND status IN ('received', 'parsed', 'failed') ORDER BY created_at`, [ledgerId()]);
+  // Re-check duplicates on every load: other files may have been imported since this one was read.
+  for (const row of rows) if (row.status === 'parsed' && row.statement) {
+    const duplicate = await duplicateCheck(row.statement as Statement);
+    row.checks = [...(duplicate ? [duplicate] : []), ...((row.checks ?? []) as StatementCheck[]).filter(check => check.label !== '重複匯入')];
+  }
   return { available: true, items: rows.map(row => ({ id: row.id, name: row.name, status: row.status, createdAt: row.created_at,
     retryable: !(row.status === 'failed' && /證券|密碼|看不出這是/.test(row.error ?? '')),
     ...(row.error ? { error: row.error } : {}), ...(row.note ? { note: row.note } : {}),
@@ -190,10 +220,10 @@ export async function decideImport(id: string, decision: 'import' | 'skip', acto
       await client.query("UPDATE statement_imports SET status = 'skipped', decided_by = $2, updated_at = now() WHERE id = $1", [id, actor]);
     } else {
       if (row.status !== 'parsed' || !row.statement) throw new LedgerError('這份對帳單還沒辨識完成。');
-      statement = row.statement;
-      const duplicate = await client.query('SELECT 1 FROM bank_transactions WHERE bank = $1 AND statement_type = $2 AND statement_month = $3 LIMIT 1',
-        [statement.bank, statement.statementType, statement.statementMonth]);
-      if (duplicate.rowCount) throw new LedgerError(`${statement.bank} ${statement.statementMonth} 的${statement.statementType === 'account' ? '存款' : '卡片'}交易已經匯入過，請略過這份。`);
+      const found = await overlap(client, row.statement);
+      if (found.message) throw new LedgerError(`${found.message}請略過這份。`);
+      // Keep the bank's existing spelling (e.g. 中國信託 rather than 中國信託銀行) so reports group it together.
+      statement = found.bank ? { ...row.statement, bank: found.bank } : row.statement;
       const known = await client.query<{ account: string }>('SELECT DISTINCT account FROM bank_transactions WHERE bank = $1 AND statement_type = $2', [statement.bank, statement.statementType]);
       const lines = toTransactionRows(statement, known.rows.map(item => item.account));
       if (lines.length) await client.query(
