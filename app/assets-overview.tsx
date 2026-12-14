@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { summarizeAssets, summarizeHoldings, type AssetData, type AssetMonth, type AssetRow, type HoldingSummary } from '../lib/assets';
+import { summarizeAssets, summarizeHoldings, sinceLabel, type AssetData, type AssetMonth, type AssetRow, type HoldingSummary } from '../lib/assets';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
 
@@ -99,7 +99,7 @@ function Holdings({ summary }: { summary: HoldingSummary }) {
     <div className="holding-figures">
       <div><span>市值</span><strong>{money(summary.total)}</strong></div>
       <div><span>未實現損益{summary.gainUnknown && '（不含沒有成本的標的）'}</span><strong className={summary.gain >= 0 ? 'up' : 'down'}>{signed(summary.gain)}</strong></div>
-      <div><span>累計股利</span><strong>{money(summary.dividends)}</strong></div>
+      <div><span>累計股利{summary.partialDividends.length > 0 && `（${summary.partialDividends.join('、')}）`}</span><strong>{money(summary.dividends)}</strong></div>
     </div>
     <div className="composition holding-mix" aria-hidden="true">{summary.groups.map(group =>
       <span key={group.kind} className={group.kind} style={{ width: percent(group.share) }}/>)}</div>
@@ -116,7 +116,7 @@ function Holdings({ summary }: { summary: HoldingSummary }) {
         {item.gainTwd === null || item.costTwd === null
           ? <td data-label="未實現損益" title="對帳單沒有提供成本">—</td>
           : <td data-label="未實現損益" className={item.gainTwd >= 0 ? 'up' : 'down'}>{signed(item.gainTwd)}<small>{gainRate(item.gainTwd, item.costTwd).trim()}</small></td>}
-        <td data-label="累計股利">{item.dividendsTwd === null ? '—' : money(item.dividendsTwd)}</td>
+        <td data-label="累計股利">{item.dividendsTwd === null ? '—' : money(item.dividendsTwd)}{item.dividendsTwd !== null && item.dividendsSince && <small>{sinceLabel(item.dividendsSince)}</small>}</td>
       </tr>)}</tbody>
     </table>
   </section>;

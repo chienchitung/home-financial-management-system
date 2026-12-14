@@ -52,3 +52,12 @@ test('holdings without a cost show no gain instead of zero',()=>{
   const summary=summarizeHoldings({...data,holdings:[{month:'2026-02',asOf:'2026-02-20',broker:'丁證券',market:'TW',symbol:'0096',name:'測試ETF',currency:'TWD',shares:10,cost:null,value:1000,gain:null,dividends:null}]},'2026-02');
   assert.equal(summary.items[0].gainTwd,null);assert.equal(summary.gain,0);assert.equal(summary.gainUnknown,true);
 });
+
+test('dividends counted from a date are labelled, per holding and in the total',()=>{
+  const {summarizeHoldings,sinceLabel}=require(path.join(temporary,'assets.js'));
+  const row=(symbol,broker,fields)=>({month:'2026-02',asOf:'2026-02-20',broker,market:'TW',symbol,name:symbol,currency:'TWD',shares:10,cost:500,value:1000,gain:500,dividends:300,...fields});
+  const summary=summarizeHoldings({...data,holdings:[row('0095','丁證券',{dividendsSince:'2026-01-01'}),row('0094','丁證券',{dividendsSince:'2026-01-01'}),row('0093','戊證券',{})]},'2026-02');
+  assert.equal(summary.dividends,900);assert.deepEqual(summary.partialDividends,['丁證券 2026 年至今']);
+  assert.equal(summary.items.find(item=>item.symbol==='0093').dividendsSince,undefined);
+  assert.equal(sinceLabel('2026-03-05'),'2026/3/5 起');
+});

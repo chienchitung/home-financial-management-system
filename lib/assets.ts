@@ -10,8 +10,13 @@ export type HoldingRow = {
   month: string; asOf: string; broker: string; market: string; symbol: string; name: string; currency: string;
   /** Cost and unrealized gain are null when the broker's statement does not give them. */
   shares: number; cost: number | null; value: number; gain: number | null; dividends: number | null;
+  /** Set when `dividends` counts only payouts from this date on (e.g. read from bank deposits), not since the first purchase. */
+  dividendsSince?: string;
 };
 export type AssetData = { available: boolean; rows: AssetRow[]; rates: FxRate[]; holdings?: HoldingRow[] };
+
+/** 「2026 年至今」 for a year start, else 「2026/3/5 起」. */
+export const sinceLabel = (date: string) => date.endsWith('-01-01') ? `${date.slice(0, 4)} 年至今` : `${date.slice(0, 4)}/${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 起`;
 
 export type HoldingKind = 'stock' | 'etf' | 'foreign';
 export type Holding = HoldingRow & {
@@ -24,6 +29,8 @@ export type Holding = HoldingRow & {
 };
 export type HoldingSummary = {
   month: string; asOf: string; total: number; gain: number; gainUnknown: boolean; dividends: number; brokers: string[];
+  /** Brokers whose dividends start at a date rather than at the first purchase, e.g. 「富邦證券 2026 年至今」. */
+  partialDividends: string[];
   groups: { kind: HoldingKind; label: string; value: number; share: number }[];
   items: Holding[];
 };
@@ -126,5 +133,6 @@ export function summarizeHoldings(data: AssetData, month: string): HoldingSummar
     gainUnknown: items.some(item => item.gainTwd === null),
     dividends: items.reduce((sum, item) => sum + (item.dividendsTwd ?? 0), 0),
     brokers: [...new Set(items.map(item => item.broker))],
+    partialDividends: [...new Set(items.filter(item => item.dividendsSince).map(item => `${item.broker} ${sinceLabel(item.dividendsSince!)}`))],
   };
 }
