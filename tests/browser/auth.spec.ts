@@ -44,7 +44,8 @@ test('allow-listed session opens the ledger and can sign out', async ({ page, co
   await expect(page.getByRole('region', { name: '收支概況' })).toContainText('還沒有對帳單資料');
   await page.goto(AUTH_BASE + '/login');
   await expect(page).toHaveURL(AUTH_BASE + '/');
-  await page.getByRole('button', { name: '登出' }).click();
+  await page.locator('.account-chip').click();
+  await page.getByRole('menuitem', { name: '登出' }).click();
   await expect(page).toHaveURL(/\/login\?signedOut=1$/);
   await expect(page.locator('.login-card').getByRole('status')).toContainText('已登出');
   expect((await page.request.get(AUTH_BASE + '/api/ledger')).status()).toBe(401);

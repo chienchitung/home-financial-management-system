@@ -60,7 +60,7 @@ export function AssetsOverview() {
         <small>點選月份可查看當時各帳戶餘額。</small></div></div>
       <AssetBars months={summary.months} active={latest.month} onSelect={setMonth}/>
     </section>
-    <section className="panel" aria-labelledby="asset-list-title">
+    <section className="panel asset-list-panel" aria-labelledby="asset-list-title">
       <div className="section-title"><h2 id="asset-list-title">各機構餘額</h2><small>{fullMonth(latest.month)}底</small></div>
       <ul className="institution-list">{summary.institutions.map(group => <li key={group.institution} className={group.accounts.every(row => row.kind === 'securities') ? 'securities' : 'bank'}>
         <div className="institution-head">

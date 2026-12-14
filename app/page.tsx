@@ -10,6 +10,7 @@ import { CashflowOverview } from './cashflow-overview';
 import { FormSafety, TrackedForm, useFormSafety } from './form-safety';
 import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
 import { SettingsDialog } from './settings-dialog';
+import { AccountMenu } from './account-menu';
 import { BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './bill-manager';
 
 const sections = [
@@ -39,10 +40,9 @@ function LedgerApp() {
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [preferencesOpen,setPreferencesOpen]=useState(false);
   const [account,setAccount]=useState<{name:string;email:string}|null>(null);
-  const [storage,setStorage]=useState('');
   useEffect(()=>{
     const today=taipeiToday();setToday(today);setMonth(today.slice(0,7));
-    fetch('/api/auth/session').then(response=>response.json()).then(result=>{setAccount(result.user??null);setStorage(result.storage??'');}).catch(()=>{});
+    fetch('/api/auth/session').then(response=>response.json()).then(result=>{setAccount(result.user??null);}).catch(()=>{});
     fetch('/api/ledger').then(async response=>{if(response.status===401){window.location.href='/login';return;}const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error);setData(result);})
       .catch(cause=>{setError(true);setMessage((cause instanceof Error&&cause.message)||'無法載入帳本，請重新整理。');});
   },[]);
@@ -176,12 +176,7 @@ function LedgerApp() {
   return <div className="shell"><aside className="sidebar">
     <div className="brand"><span><Icon name="brand"/></span><div>家用帳本<small>HOUSEHOLD LEDGER</small></div></div>
     <nav aria-label="主要導覽">{sections.map(item=><button key={item.title} className={tab===item.title?'active':''} aria-current={tab===item.title?'page':undefined} disabled={busy} onClick={()=>navigate(item.title)}><Icon name={item.icon}/><span>{item.title}</span></button>)}</nav>
-    <div className="side-note">
-      <button type="button" className="settings-button" aria-label="設定" title="設定" disabled={busy} onClick={()=>setPreferencesOpen(true)}><Icon name="settings"/><span>設定</span></button>
-      {storage&&<p className="storage"><span className={'dot '+(storage==='postgres'?'online':'')} aria-hidden="true"/>{storage==='postgres'?<><b>雲端同步</b><span>家人共用同一本帳本</span></>:<><b>本機儲存</b><span>資料只存在這台電腦</span></>}</p>}
-      {account&&<div className="account"><span className="avatar" aria-hidden="true">{account.name.slice(0,1)}</span><div><b>{account.name}</b><span>{account.email}</span></div>
-        <form method="post" action="/api/auth/logout" onSubmit={event=>{const form=event.currentTarget;event.preventDefault();guard(()=>form.submit());}}><button className="text-button" disabled={busy}>登出</button></form></div>}
-    </div>
+    <AccountMenu account={account} busy={busy} guard={guard} openSettings={()=>setPreferencesOpen(true)}/>
   </aside><SettingsDialog open={preferencesOpen} close={()=>setPreferencesOpen(false)}/><main>
     <header className="page-header">
       <div><h1>{current.heading}</h1><p className="page-sub">{current.subtitle}</p></div>
@@ -197,12 +192,12 @@ function LedgerApp() {
     {!data&&!message&&<p className="loading" role="status">載入中…</p>}
     {!data&&error&&message&&<div className="panel load-error" role="alert"><p>{message}</p><button className="primary" onClick={()=>window.location.reload()}>重新載入</button></div>}
     {data&&report&&<>
-      {tab==='總覽'&&<>
+      {tab==='總覽'&&<div className="overview-layout">
         <CashflowOverview/>
         <section className="panel" aria-label="未繳帳單"><div className="section-title"><h2>未繳帳單 <span className="count">{unpaid.length}</span></h2>{unpaid.length>0&&<small><span className="nowrap">合計 {money(unpaid.reduce((sum,bill)=>sum+bill.amount,0))}</span> · <span className="nowrap">最近期限 {unpaid[0].due}</span></small>}</div>
           {!unpaid.length&&<p className="empty-state">目前沒有待繳帳單。</p>}<div className="bill-rows"><BillList bills={unpaid} busy={busy} send={send} edit={editBill} showMonth/></div></section>
-      </>}
-      {tab==='資產'&&<AssetsOverview/>}
+      </div>}
+      {tab==='資產'&&<div className="assets-layout"><AssetsOverview/></div>}
       {tab==='帳單'&&<div className="bills-layout">
         <div className="bills-side">
           {metrics&&<section className="panel stats" aria-label="每月收支">{metrics.map(item=><article className={'metric '+item.icon} key={item.label}>

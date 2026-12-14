@@ -277,16 +277,16 @@ test('assets tab totals each institution and shows an earlier month on click', a
 
 test('bill reading: save a Gemini key in settings, read a photo, then remove the key', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button',{name:'設定',exact:true}).click();
+  await page.locator('.account-chip').click();await page.getByRole('menuitem',{name:'設定'}).click();
   const dialog=page.getByRole('dialog',{name:'設定'});
-  await expect(dialog.getByRole('status').first()).toContainText('尚未設定');
+  await expect(dialog.locator('.key-status')).toContainText('尚未設定');
   await dialog.getByLabel('API key').fill('AIzaWRONG000000000000000000000000000');
   await dialog.getByRole('button',{name:'儲存並測試'}).click();
   await expect(dialog.getByRole('alert')).toContainText('無效');
   await dialog.getByLabel('API key').fill('AIzaE2Etest0000000000000000000000ok42');
   await dialog.getByRole('button',{name:'儲存並測試'}).click();
-  await expect(dialog.locator('.settings-status')).toContainText('已設定（尾碼 ••••ok42）');
-  await expect(dialog.getByLabel('換成新的 API key')).toHaveValue('');
+  await expect(dialog.locator('.key-status')).toContainText('••••ok42');await expect(dialog.locator('.pill')).toHaveText('已啟用');
+  await expect(dialog.getByLabel('API key')).toHaveValue('');
   try{
     await dialog.getByRole('button',{name:'關閉設定'}).click();await expect(dialog).toBeHidden();
     await page.getByRole('button',{name:'帳單',exact:true}).click();
@@ -298,8 +298,8 @@ test('bill reading: save a Gemini key in settings, read a photo, then remove the
     await expect(editor.getByLabel('應繳金額',{exact:true})).toHaveValue('456');
     await expect(editor.getByLabel('繳費期限')).toHaveValue('');
   }finally{
-    await page.getByRole('button',{name:'設定',exact:true}).click();
+    await page.locator('.account-chip').click();await page.getByRole('menuitem',{name:'設定'}).click();
     await dialog.getByRole('button',{name:'移除 key'}).click();
-    await expect(dialog.locator('.settings-status')).toContainText('尚未設定');
+    await expect(dialog.locator('.key-status')).toContainText('尚未設定');
   }
 });
