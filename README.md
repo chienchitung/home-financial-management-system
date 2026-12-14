@@ -67,6 +67,6 @@ npm run db:import
 
 ### 帳單照片辨識（Gemini）
 
-在側欄「設定」貼上 Google AI Studio 建立的 Gemini API key，儲存前會先向 Google 驗證。key 以 AES-256-GCM 加密（密鑰由 `AUTH_SECRET` 或 `LEDGER_SETTINGS_SECRET` 衍生）後存入 `app_settings` 資料表（本機模式為 `settings.json`），頁面之後只顯示末四碼，可隨時替換或移除；更換 `AUTH_SECRET` 後需重新輸入。也可改用伺服器環境變數 `GEMINI_API_KEY`（設定頁的 key 優先），`GEMINI_MODEL` 可指定預設模型（預設 `gemini-3.6-flash`，設定頁亦可修改）。照片會傳送給 Google 辨識；免費方案的資料可能被 Google 用於改進服務。
+在側欄「設定」貼上 Google AI Studio 建立的 Gemini API key，儲存前會先向 Google 驗證。key 以 AES-256-GCM 加密（密鑰由 `AUTH_SECRET` 或 `LEDGER_SETTINGS_SECRET` 衍生）後存入 `app_settings` 資料表（本機模式為 `settings.json`），頁面之後只顯示末四碼，可隨時替換或移除；更換 `AUTH_SECRET` 後需重新輸入。也可改用伺服器環境變數 `GEMINI_API_KEY`（設定頁的 key 優先），`GEMINI_MODEL` 可指定預設模型（預設 `gemini-3.8-flash`，設定頁亦可修改）。照片會傳送給 Google 辨識；免費方案的資料可能被 Google 用於改進服務。
 
 這份儲存庫包含程式碼、測試與去識別化規格。測試用的金額均為虛構；本機帳本、對帳單、帳單照片、交易分類規則、私人規格、環境設定及測試截圖不納入版本控制。

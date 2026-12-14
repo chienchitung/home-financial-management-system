@@ -1,5 +1,5 @@
 /** Reads a photographed bill with the Gemini API. The caller supplies the key; nothing here stores it. */
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 export const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export type BillReading = { title?: string; amount?: number; due?: string; month?: string };
