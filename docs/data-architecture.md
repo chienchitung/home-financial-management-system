@@ -74,11 +74,11 @@ ledgers             保留不動：舊 JSONB 文件整列凍結當備份，新�
 | `scheduleId` | `schedule_id` | FK → `schedules(id)`，刪除設 NULL |
 | `attachmentId` | `attachment_id` | FK → `attachments(id)`，刪除設 NULL |
 | `original {title,month,due,amount}` | `original_title`、`original_month`、`original_due`、`original_amount_cents` | 全空＝沒有 original |
-| `Draft.rows[] {id,date,label,amount,kind}` | `draft_rows` | 另加 `position` 保序 |
+| `Draft.rows[] {id,date,label,amount,kind}` | `draft_rows` | 主鍵 `(household_id, id)`；另加 `position` 保序 |
 | `Bill.paidOn` | `bills.paid_on` | `date`，NULL＝未繳 |
 | `Bill.voidedOn` | `bills.voided_on` | `timestamptz`，NULL＝有效 |
 | `Schedule {id,title,source,startMonth,endMonth,interval,dueDay,autoDebit,coveredByCard}` | `schedules` | 同名 snake_case 欄位 |
-| `Entry {id,date,label,amount,kind}` | `entries` | `entry_date` 為 `date` |
+| `Entry {id,date,label,amount,kind}` | `entries` | 主鍵 `(household_id, id)`（薪資分錄的 id 固定為 `salary-<月份>`，各家戶都有同名列）；`entry_date` 為 `date` |
 | `investments[month] {amount,dividends}` | `investments` | 主鍵 `(household_id, month)`；NULL 保留 |
 | `salaryReceipts[month]` | `salary_receipts` | 主鍵 `(household_id, month)`；`received_on` 為 `date` |
 | `completedMonths[month]` | `completed_months` | 主鍵 `(household_id, month)`；`completed` 布林 |

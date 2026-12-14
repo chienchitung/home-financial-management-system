@@ -97,6 +97,50 @@ test('attachments round-trip and stay scoped to their ledger',{skip},async()=>{
   }finally{process.env.LEDGER_ID='unit';}
 });
 
+test('two ledgers in one database each keep their own salary entry for the same month',{skip},async()=>{
+  const month='2026-10';
+  const salaryOf=async()=>(await repo.loadLedger()).entries.filter(item=>item.kind==='income'&&item.date.startsWith(month)).map(item=>item.amount);
+  try{
+    process.env.LEDGER_ID='household-a';
+    await repo.runAction({action:'salary',month,amount:68000});
+    process.env.LEDGER_ID='household-b';
+    await repo.runAction({action:'salary',month,amount:70000});
+    assert.deepEqual(await salaryOf(),[70000]);
+    await repo.runAction({action:'salary',month,amount:71000});
+    assert.deepEqual(await salaryOf(),[71000]);
+    process.env.LEDGER_ID='household-a';
+    assert.deepEqual(await salaryOf(),[68000]);
+    const rows=await query(`SELECT household_id, amount_cents FROM entries WHERE id=$1 ORDER BY household_id`,['salary-'+month]);
+    assert.deepEqual(rows.map(row=>[row.household_id,Number(row.amount_cents)]),[['household-a',6800000],['household-b',7100000]]);
+  }finally{process.env.LEDGER_ID='unit';}
+});
+
+test('the schema migration rekeys an existing entries table by household without losing rows',{skip},async()=>{
+  const {SCHEMA_SQL}=require(path.join(compiled,'db-schema.js'));
+  const legacy='ledger_legacy_'+process.pid+'_'+Date.now();
+  const url=(()=>{const parsed=new URL(base);parsed.searchParams.set('options','-c search_path='+legacy);return parsed.toString();})();
+  const client=new pg.Client({connectionString:url});await client.connect();
+  try{
+    await client.query(`CREATE SCHEMA ${legacy}`);
+    await client.query(SCHEMA_SQL);
+    const keyOf=async table=>(await client.query(`SELECT a.attname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+      WHERE c.conrelid=$1::regclass AND c.contype='p' ORDER BY array_position(c.conkey,a.attnum)`,[table])).rows.map(row=>row.attname);
+    // Back to the pre-fix layout (entries and draft_rows keyed by id alone), holding another household's salary.
+    await client.query(`ALTER TABLE entries DROP CONSTRAINT entries_pkey, ADD PRIMARY KEY (id)`);
+    await client.query(`ALTER TABLE draft_rows DROP CONSTRAINT draft_rows_pkey, ADD PRIMARY KEY (id)`);
+    assert.deepEqual(await keyOf('entries'),['id']);
+    await client.query(`INSERT INTO households (id, current_month) VALUES ('old','2026-10')`);
+    await client.query(`INSERT INTO entries (id, household_id, entry_date, label, amount_cents, kind) VALUES ('salary-2026-10','old','2026-10-31','月底薪資',6800000,'income')`);
+    for(let run=0;run<2;run++)await client.query(SCHEMA_SQL);
+    assert.deepEqual(await keyOf('entries'),['household_id','id']);
+    assert.deepEqual(await keyOf('draft_rows'),['household_id','id']);
+    await client.query(`INSERT INTO households (id, current_month) VALUES ('new','2026-10')`);
+    await client.query(`INSERT INTO entries (id, household_id, entry_date, label, amount_cents, kind) VALUES ('salary-2026-10','new','2026-10-31','月底薪資',7000000,'income')`);
+    const rows=(await client.query(`SELECT household_id, amount_cents FROM entries ORDER BY household_id`)).rows;
+    assert.deepEqual(rows.map(row=>[row.household_id,Number(row.amount_cents)]),[['new',7000000],['old',6800000]]);
+  }finally{await client.query(`DROP SCHEMA IF EXISTS ${legacy} CASCADE`).catch(()=>{});await client.end();}
+});
+
 test('import script copies a local ledger and photos, and will not overwrite without --force',{skip},async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ledger-import-'));
   const id='11111111-2222-3333-4444-555555555555';

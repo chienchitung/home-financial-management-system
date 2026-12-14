@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 CREATE INDEX IF NOT EXISTS drafts_household_month_idx ON drafts (household_id, month, position);
 CREATE TABLE IF NOT EXISTS draft_rows (
-  id text PRIMARY KEY,
+  id text NOT NULL,
   household_id text NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   draft_id text NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
   row_date date NOT NULL,
@@ -131,11 +131,12 @@ CREATE TABLE IF NOT EXISTS draft_rows (
   position integer NOT NULL DEFAULT 0,
   version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (household_id, id)
 );
 CREATE INDEX IF NOT EXISTS draft_rows_draft_idx ON draft_rows (draft_id, position);
 CREATE TABLE IF NOT EXISTS entries (
-  id text PRIMARY KEY,
+  id text NOT NULL,
   household_id text NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   entry_date date NOT NULL,
   label text NOT NULL,
@@ -144,9 +145,32 @@ CREATE TABLE IF NOT EXISTS entries (
   position integer NOT NULL DEFAULT 0,
   version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (household_id, id)
 );
 CREATE INDEX IF NOT EXISTS entries_household_date_idx ON entries (household_id, entry_date, position);
+-- Entry and draft-row ids are only unique within a household: the salary action uses the fixed id
+-- 'salary-<month>', so every household has a row with that id. Databases created before this change keyed
+-- both tables by id alone, which made one household's save overwrite another's row; rekey them here.
+-- Idempotent: it only acts while the primary key is not yet (household_id, id). ready() runs this under
+-- an advisory lock, so concurrent cold starts do not race.
+DO $$
+DECLARE
+  target text;
+  pk text;
+BEGIN
+  FOREACH target IN ARRAY ARRAY['entries', 'draft_rows'] LOOP
+    SELECT c.conname INTO pk FROM pg_constraint c
+    WHERE c.conrelid = to_regclass(target) AND c.contype = 'p'
+      AND (SELECT array_agg(a.attname::text ORDER BY array_position(c.conkey, a.attnum))
+           FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey))
+          IS DISTINCT FROM ARRAY['household_id', 'id'];
+    IF pk IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I, ADD PRIMARY KEY (household_id, id)', target, pk);
+    END IF;
+  END LOOP;
+END
+$$;
 CREATE TABLE IF NOT EXISTS investments (
   household_id text NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   month text NOT NULL CHECK (month ~ '^\\d{4}-(0[1-9]|1[0-2])$'),

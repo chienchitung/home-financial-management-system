@@ -279,13 +279,13 @@ async function saveSnapshot(client: PoolClient, id: string, before: Snapshot, da
   const rowsDiff = diffRows(beforeRows, afterRows, ({ row }) => row.id, draftRowValues);
   await upsertMany(client, 'draft_rows',
     ['id', 'household_id', 'draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position'],
-    rowsDiff.upsertRows, 'id', ['draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position']);
+    rowsDiff.upsertRows, 'household_id, id', ['draft_id', 'row_date', 'label', 'amount_cents', 'kind', 'position']);
   await deleteRows(client, 'draft_rows', id, rowsDiff.removedKeys);
   const entries = diffRows(before.entries, data.entries, item => item.id,
     (item, index) => [item.id, id, item.date, item.label, toCents(item.amount), item.kind, index]);
   await upsertMany(client, 'entries',
     ['id', 'household_id', 'entry_date', 'label', 'amount_cents', 'kind', 'position'],
-    entries.upsertRows, 'id', ['entry_date', 'label', 'amount_cents', 'kind', 'position']);
+    entries.upsertRows, 'household_id, id', ['entry_date', 'label', 'amount_cents', 'kind', 'position']);
   await deleteRows(client, 'entries', id, entries.removedKeys);
   const monthDiff = <T>(beforeMap: Record<string, T> | undefined, afterMap: Record<string, T> | undefined, row: (month: string, value: T) => unknown[]) => {
     const beforeEntries = Object.entries(beforeMap ?? {});

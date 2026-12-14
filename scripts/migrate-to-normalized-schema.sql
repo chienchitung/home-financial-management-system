@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 CREATE INDEX IF NOT EXISTS drafts_household_month_idx ON drafts (household_id, month, position);
 CREATE TABLE IF NOT EXISTS draft_rows (
-  id text PRIMARY KEY,
+  id text NOT NULL,
   household_id text NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   draft_id text NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
   row_date date NOT NULL,
@@ -157,11 +157,12 @@ CREATE TABLE IF NOT EXISTS draft_rows (
   position integer NOT NULL DEFAULT 0,
   version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (household_id, id)
 );
 CREATE INDEX IF NOT EXISTS draft_rows_draft_idx ON draft_rows (draft_id, position);
 CREATE TABLE IF NOT EXISTS entries (
-  id text PRIMARY KEY,
+  id text NOT NULL,
   household_id text NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   entry_date date NOT NULL,
   label text NOT NULL,
@@ -170,7 +171,8 @@ CREATE TABLE IF NOT EXISTS entries (
   position integer NOT NULL DEFAULT 0,
   version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (household_id, id)
 );
 CREATE INDEX IF NOT EXISTS entries_household_date_idx ON entries (household_id, entry_date, position);
 CREATE TABLE IF NOT EXISTS investments (
@@ -271,13 +273,13 @@ SELECT r.item->>'id', l.id, d.item->>'id', (r.item->>'date')::date, r.item->>'la
 FROM ledgers l,
   jsonb_array_elements(COALESCE(l.data->'drafts', '[]'::jsonb)) AS d(item),
   jsonb_array_elements(COALESCE(d.item->'rows', '[]'::jsonb)) WITH ORDINALITY AS r(item, pos)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (household_id, id) DO NOTHING;
 
 INSERT INTO entries (id, household_id, entry_date, label, amount_cents, kind, position)
 SELECT e.item->>'id', l.id, (e.item->>'date')::date, e.item->>'label',
   COALESCE((e.item->>'amount')::bigint, 0) * 100, e.item->>'kind', e.pos - 1
 FROM ledgers l, jsonb_array_elements(COALESCE(l.data->'entries', '[]'::jsonb)) WITH ORDINALITY AS e(item, pos)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (household_id, id) DO NOTHING;
 
 INSERT INTO investments (household_id, month, amount_cents, dividends_cents)
 SELECT l.id, inv.month,
