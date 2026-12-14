@@ -38,10 +38,11 @@ function LedgerApp() {
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [preferencesOpen,setPreferencesOpen]=useState(false);
   const [refreshKey,setRefreshKey]=useState(0);
-  const [account,setAccount]=useState<{name:string;email:string}|null>(null);
+  // undefined while the session is still being checked, null in local mode.
+  const [account,setAccount]=useState<{name:string;email:string}|null|undefined>(undefined);
   useEffect(()=>{
     const today=taipeiToday();setToday(today);setMonth(today.slice(0,7));
-    fetch('/api/auth/session').then(response=>response.json()).then(result=>{setAccount(result.user??null);}).catch(()=>{});
+    fetch('/api/auth/session').then(response=>response.json()).then(result=>{setAccount(result.user??null);}).catch(()=>setAccount(null));
     fetch('/api/ledger').then(async response=>{if(response.status===401){window.location.href='/login';return;}const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error);setData(result);})
       .catch(cause=>{setError(true);setMessage((cause instanceof Error&&cause.message)||'無法載入帳本，請重新整理。');});
   },[]);

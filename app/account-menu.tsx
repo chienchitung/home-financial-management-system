@@ -8,7 +8,8 @@ import { Icon } from './icons';
  * settings and, when signed in with Google, sign-out.
  */
 export function AccountMenu({ account, busy, openSettings, guard }: {
-  account: { name: string; email: string } | null;
+  /** undefined while the session is still loading: show a placeholder rather than the local-mode label. */
+  account: { name: string; email: string } | null | undefined;
   busy: boolean;
   openSettings: () => void;
   guard: (action: () => void) => void;
@@ -34,6 +35,12 @@ export function AccountMenu({ account, busy, openSettings, guard }: {
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key); };
   }, [open]);
 
+  if (account === undefined) return <div className="account-area">
+    <div className="account-chip loading" role="status" aria-label="讀取帳號中">
+      <span className="avatar skeleton" aria-hidden="true"/>
+      <span className="account-text" aria-hidden="true"><b className="skeleton-line"/><span className="skeleton-line short"/></span>
+    </div>
+  </div>;
   const name = account?.name || '本機帳本';
   const detail = account?.email || '資料存在這台電腦';
   return <div className="account-area" ref={root}>

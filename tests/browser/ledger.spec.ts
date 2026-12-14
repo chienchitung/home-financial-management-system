@@ -287,3 +287,14 @@ test('a bill with nothing due shows as 免繳 and is not listed as unpaid', asyn
   await expect(row.locator('.badge')).toHaveText('免繳');
   await expect(row.getByRole('button',{name:'記為已繳'})).toHaveCount(0);
 });
+
+test('the account chip waits for the session instead of flashing the local label', async ({ page }) => {
+  let release=()=>{};const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/api/auth/session',async route=>{await gate;await route.continue();});
+  await page.goto('/');
+  await expect(page.getByRole('status',{name:'讀取帳號中'})).toBeVisible();
+  await expect(page.getByText('本機帳本',{exact:true})).toHaveCount(0);
+  release();
+  await expect(page.getByRole('button',{name:'帳號：本機帳本'})).toBeVisible();
+  await expect(page.getByRole('status',{name:'讀取帳號中'})).toHaveCount(0);
+});
