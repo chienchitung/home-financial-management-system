@@ -7,8 +7,10 @@ test.beforeEach(async ({ request }) => { const response=await request.post('/api
 test('monthly checklist, editing, payment reversal and recoverable voiding', async ({ page, request }, info) => {
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   const initial=await (await request.get('/api/ledger')).json();const month=initial.month;
-  await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();await expect(page.getByRole('region',{name:'每月收支'})).toContainText('資料未齊');
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
+  await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();
+  // Income comes from statements on the overview; the bills page only tracks bills.
+  await expect(page.getByRole('button',{name:'收入與投資',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('region',{name:'每月收支'})).toHaveCount(0);
   await page.getByRole('button',{name:/^固定帳單設定/}).click();
   const settings=page.locator('form.settings-form');
   await settings.getByLabel('名稱',{exact:true}).fill('電信測試');
@@ -21,17 +23,12 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await editor.getByRole('button',{name:'儲存到帳本'}).click();
   await expect(page.locator('#month-checklist')).toContainText('固定帳單已收到 1／1 份');
   await page.getByRole('button',{name:'本月帳單都已加入'}).click();
-  await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  await page.getByLabel('本月新投入',{exact:true}).fill('10000');
-  await page.getByLabel('本月股息',{exact:true}).fill('0');
-  await page.getByRole('button',{name:'儲存收入與投資'}).click();
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,701');
+  await expect(page.getByRole('region',{name:'本月進度'})).toContainText('2／2');
   const unpaidRow=page.locator('.record').filter({has:page.getByRole('button',{name:'電信測試'})});
   await expect(unpaidRow).toContainText('自動扣款');
   await unpaidRow.getByRole('button',{name:'記為已繳'}).click();
   await page.getByRole('button',{name:'儲存繳款',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('NT$ 56,701');
+  await expect(page.locator('.floating-notice')).toContainText('已記為已繳');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   const row=page.locator('#month-checklist .record').filter({has:page.getByRole('button',{name:'電信測試'})});
   await expect(row.locator('.badge')).toHaveText('已繳');
@@ -48,34 +45,15 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await page.getByRole('button',{name:'恢復帳單'}).click();
   await expect(page.locator('.floating-notice')).toContainText('已恢復帳單');
   const saved=await (await request.get('/api/ledger')).json();
-  expect(saved.totals[month].expenses).toBe(1399);expect(saved.totals[month].balance).toBeNull();
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await page.getByRole('button',{name:'全年',exact:true}).click();
-  await expect(page.getByRole('group',{name:'月份，點選後更新當月收支'}).getByRole('button')).toHaveCount(12);
-  await page.getByRole('button',{name:'近半年',exact:true}).click();
-  await expect(page.getByRole('group',{name:'月份，點選後更新當月收支'}).getByRole('button')).toHaveCount(6);
+  expect(saved.totals[month].expenses).toBe(1399);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   mkdirSync('artifacts',{recursive:true});await page.screenshot({path:join('artifacts',`monthly-review-${info.project.name}.png`)});
   expect(errors).toEqual([]);
 });
 
-test('blank vs zero, salary receipt, original photo persists and reloads', async ({ page, request }) => {
-  await page.goto('/');await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  await expect(page.getByLabel('本月新投入')).toHaveValue('');
-  await page.getByLabel('本月新投入').fill('0');await page.getByRole('button',{name:'儲存收入與投資'}).click();
-  await page.reload();await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  await expect(page.getByLabel('本月新投入')).toHaveValue('0');await expect(page.getByLabel('本月股息')).toHaveValue('');
-  await page.getByLabel('本月新投入').fill('');await page.getByRole('button',{name:'儲存收入與投資'}).click();
-  await expect(page.locator('.floating-notice')).toContainText('已儲存');
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('待填寫');
-  await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  await page.getByLabel('實際入帳日（未入帳留白）').fill(today);await page.getByRole('button',{name:'儲存收入與投資'}).click();
-  await expect(page.getByRole('region',{name:'本月收入與投資'}).locator('.badge')).toHaveText('薪資已入帳');
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('薪資已入帳');
+test('original photo persists and reloads', async ({ page, request }) => {
+  await page.goto('/');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
   await page.getByLabel('上傳帳單照片').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:image});
@@ -123,44 +101,24 @@ test('beginner guidance, partial drafts, deletion and visible settings feedback'
   page.once('dialog',dialog=>dialog.accept());
   await editor.getByRole('button',{name:'刪除草稿',exact:true}).click();
   saved=await (await request.get('/api/ledger')).json();expect(saved.drafts).toHaveLength(0);
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await page.locator('.trend-panel').scrollIntoViewIfNeeded();
-  const sizes=await page.locator('.trend-scroll').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));
-  expect(sizes.scroll).toBeLessThanOrEqual(sizes.width);
-  expect(await page.locator('.stats small').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(14);
-  await page.screenshot({path:join('artifacts',`usability-fixed-chart-${info.project.name}.png`)});
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   await page.screenshot({path:join('artifacts',`usability-fixed-home-${info.project.name}.png`)});
 });
 
 test('unsaved changes can be kept, discarded or saved before navigation', async ({ page, request }) => {
-  await page.goto('/');await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  await page.getByLabel('本月新投入').fill('12000');
+  await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();
+  await page.getByRole('button',{name:'新增帳單',exact:true}).click();
+  const editor=page.getByRole('region',{name:'核對草稿'});
+  await editor.getByLabel('帳單名稱').fill('瓦斯費');
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'還有尚未儲存的修改'});
   await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'繼續編輯'}).click();
-  await expect(page.getByLabel('本月新投入')).toHaveValue('12000');
-  await page.getByLabel('本月股息').fill('0');
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
-  await dialog.getByRole('button',{name:'儲存並離開'}).click();
-  await expect(page.getByRole('heading',{name:'收支概況',exact:true})).toBeVisible();
+  await expect(editor.getByLabel('帳單名稱')).toHaveValue('瓦斯費');
   let data=await (await request.get('/api/ledger')).json();
-  expect(data.investments[data.month]).toEqual({amount:12000,dividends:0});
-  await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  await page.getByLabel('本月新投入').fill('13000');
   await page.getByLabel('查看月份',{exact:true}).fill('2026-01');
   await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'放棄修改'}).click();
   await expect(page.getByLabel('查看月份',{exact:true})).toHaveValue('2026-01');
   await page.getByLabel('查看月份',{exact:true}).fill(data.month);
-  await expect(page.getByLabel('本月新投入')).toHaveValue('12000');
-  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  await page.getByLabel('實際入帳日（未入帳留白）').fill(today);
-  await page.getByRole('button',{name:'儲存收入與投資'}).click();
-  await expect(page.locator('.floating-notice')).toContainText('已儲存');
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await expect(page.getByRole('region',{name:'每月收支'})).toContainText('實際收入');
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
-  await page.getByRole('button',{name:'帳單',exact:true}).click();
   await page.getByRole('button',{name:'新增帳單',exact:true}).click();
   await page.getByLabel('帳單名稱').fill('尚未完成');
   await page.getByRole('button',{name:'總覽',exact:true}).click();
@@ -170,10 +128,14 @@ test('unsaved changes can be kept, discarded or saved before navigation', async 
   data=await (await request.get('/api/ledger')).json();expect(data.bills.some((b:any)=>b.title==='尚未完成')).toBe(false);
 });
 
-test('failed save keeps edits; save-and-leave saves both income forms', async ({ page, request }) => {
-  await page.goto('/');await page.getByRole('button',{name:'收入與投資',exact:true}).click();
-  await page.getByLabel('本月新投入').fill('2000');
-  await page.getByLabel('薪資金額',{exact:true}).fill('70000');
+test('failed save keeps edits and saving again works', async ({ page, request }) => {
+  await page.goto('/');await page.getByRole('button',{name:'帳單',exact:true}).click();
+  await page.getByRole('button',{name:'新增帳單',exact:true}).click();
+  const editor=page.getByRole('region',{name:'核對草稿'});
+  await editor.getByLabel('帳單名稱').fill('網路費');
+  await editor.getByLabel('應繳金額',{exact:true}).fill('899');
+  const month=await page.getByLabel('查看月份',{exact:true}).inputValue();
+  await editor.getByLabel('繳費期限').fill(month+'-20');
   await page.route('**/api/ledger',async route=>{
     if(route.request().method()==='POST')await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'儲存暫時失敗，請重試。'})});
     else await route.continue();
@@ -181,16 +143,13 @@ test('failed save keeps edits; save-and-leave saves both income forms', async ({
   await page.getByRole('button',{name:'總覽',exact:true}).click();
   await page.getByRole('button',{name:'儲存並離開',exact:true}).click();
   await expect(page.locator('.floating-notice').getByRole('alert')).toContainText('儲存暫時失敗');
-  await expect(page.getByLabel('本月新投入')).toHaveValue('2000');
-  await expect(page.getByLabel('薪資金額',{exact:true})).toHaveValue('70000');
+  await expect(editor.getByLabel('帳單名稱')).toHaveValue('網路費');
+  await expect(editor.getByLabel('應繳金額',{exact:true})).toHaveValue('899');
   await page.unroute('**/api/ledger');
-  await page.getByRole('button',{name:'總覽',exact:true}).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('button',{name:'儲存並離開',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'收支概況',exact:true})).toBeVisible();
+  await editor.getByRole('button',{name:'儲存到帳本'}).click();
+  await expect(page.locator('#month-checklist')).toContainText('網路費');
   const data=await (await request.get('/api/ledger')).json();
-  expect(data.investments[data.month].amount).toBe(2000);
-  expect(data.totals[data.month].salary).toBe(70000);
+  expect(data.bills.find((b:any)=>b.title==='網路費').amount).toBe(899);
 });
 
 test('large photos are shrunk in the browser before upload', async ({ page, request }) => {

@@ -4,10 +4,9 @@ import { useEffect, useState } from 'react';
 import { type Bill, type Draft, type Ledger } from '../lib/model';
 import { checklist, money, needsPayment, shiftMonth, summarize, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
-import { MonthlyTrend } from './report-charts';
 import { AssetsOverview } from './assets-overview';
 import { CashflowOverview } from './cashflow-overview';
-import { FormSafety, TrackedForm, useFormSafety } from './form-safety';
+import { FormSafety, useFormSafety } from './form-safety';
 import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
 import { SettingsDialog } from './settings-dialog';
 import { AccountMenu } from './account-menu';
@@ -18,10 +17,8 @@ const sections = [
   { title: '總覽', icon: 'dashboard', heading: '收支概況', subtitle: '依銀行與信用卡對帳單計算的長期平均' },
   { title: '帳單', icon: 'inbox', heading: '帳單', subtitle: '收齊、核對、繳款，一個月一次' },
   { title: '資產', icon: 'wallet', heading: '資產', subtitle: '各銀行與證券帳戶的月底餘額' },
-  { title: '收入與投資', icon: 'report', heading: '收入與投資', subtitle: '每月薪資、投資投入與股息' },
 ] as const;
 const monthLabel = (value: string) => `${Number(value.slice(5))} 月`;
-const optionalAmount = (value: FormDataEntryValue | null) => value === null || String(value).trim() === '' ? null : Number(value);
 
 export default function Home() { return <FormSafety><LedgerApp/></FormSafety>; }
 
@@ -123,8 +120,6 @@ function LedgerApp() {
     finally{setBusy(false);setUploading(false);setReading(false);}
   }
   const report=data&&month?summarize(data,month):undefined;
-  const prevReport=data&&month?summarize(data,shiftMonth(month,-1)):undefined;
-  const balanceDelta=report&&report.balance!==null&&prevReport&&prevReport.balance!==null?report.balance-prevReport.balance:null;
   const activeBills=data?.bills.filter(bill=>!bill.voidedOn)??[];
   const unpaid=activeBills.filter(needsPayment).sort((a,b)=>a.due.localeCompare(b.due));
   const monthlyBills=activeBills.filter(bill=>bill.month===month);
@@ -134,15 +129,11 @@ function LedgerApp() {
   const missing=expected.filter(item=>!item.bill);
   const notStarted=expected.filter(item=>!item.bill&&!item.draft);
   const canComplete=missing.length===0&&pending.length===0;
-  const investment=data?.investments?.[month];
   const scheduleCount=data?.schedules?.length??0;
-  const monthlyTrend=data&&<MonthlyTrend month={month} totals={data.totals} onMonth={changeMonth}/>;
   const billGaps=[notStarted.length?`${notStarted.length} 份未收到`:'',pending.length?`${pending.length} 份待核對`:''].filter(Boolean).join('、');
   const steps=report?[
     {title:'設定固定帳單',done:scheduleCount>0,detail:scheduleCount?`已設定 ${scheduleCount} 項`:'例如卡費、電費，系統會提醒缺漏',action:'設定固定帳單',go:()=>navigate('帳單','fixed-settings')},
     {title:'本月帳單收齊',done:report.billsComplete,detail:report.billsComplete?'已確認收齊':billGaps?`還有 ${billGaps}`:monthlyBills.length===0?'還沒有帳單，先加入第一張，或確認本月無帳單':`已加入 ${monthlyBills.length} 份，待確認沒有缺漏`,action:'處理帳單',go:()=>navigate('帳單','month-checklist')},
-    {title:'填寫投入與股息',done:report.investment!==null&&report.dividends!==null,detail:report.investment!==null&&report.dividends!==null?'已填寫':`${[report.investment===null?'投入':'',report.dividends===null?'股息':''].filter(Boolean).join('、')}待填寫`,action:'填寫投入與股息',go:()=>navigate('收入與投資','investment-amount')},
-    {title:'確認薪資入帳',done:report.salaryReceived,detail:report.salaryReceived?'已入帳':'目前為預估',action:'填寫入帳日',go:()=>navigate('收入與投資','salary-received')},
   ]:[];
   const doneSteps=steps.filter(step=>step.done).length;
   const isEmptyLedger=scheduleCount===0&&monthlyBills.length===0&&pending.length===0&&activeBills.length===0;
@@ -176,12 +167,6 @@ function LedgerApp() {
       {!report.billsComplete&&!canComplete&&blockers.length>0&&<ul className="missing-links">{blockers.map(blocker=><li key={blocker.id}><a href={'#'+blocker.id} onClick={event=>{event.preventDefault();setDestination({id:blocker.id});}}>{blocker.label}</a></li>)}</ul>}</div>
     <button className={report.billsComplete?'':'primary'} disabled={busy||(!report.billsComplete&&!canComplete)} onClick={()=>send('complete_month',{month,complete:!report.billsComplete},report.billsComplete?'已重新開啟本月帳單確認。':'已確認本月帳單收齊。')}>{report.billsComplete?'重新開啟確認':'本月帳單都已加入'}</button>
   </div>;
-  const metrics=report&&[
-    {label:'本月預計剩餘',value:report.balance===null?'資料未齊':money(report.balance),detail:report.balance===null?'帳單收齊、投入與股息填寫後顯示':balanceDelta===null?'收入－帳單－投入（不是銀行餘額）':balanceDelta===0?'與上個月相同':balanceDelta>0?'比上個月多 '+money(balanceDelta):'比上個月少 '+money(-balanceDelta),icon:'balance' as const},
-    {label:report.salaryReceived&&report.dividends!==null?'實際收入':'收入',value:report.income===0&&!report.salaryReceived?'待填寫':money(report.income),detail:[report.salaryReceived?'薪資已入帳':report.salary?'薪資為預估':'尚未填寫薪資',report.dividends===null?'股息待填寫':''].filter(Boolean).join('，'),icon:'income' as const},
-    {label:'帳單支出',value:report.hasBills||report.billsComplete?money(report.expenses):'資料未齊',detail:report.billsComplete?'帳單已收齊':'帳單尚未收齊',icon:'expense' as const},
-    {label:'股票投入',value:report.investment===null?'待填寫':money(report.investment),detail:'本月新撥入投資',icon:'report' as const},
-  ];
   const current=sections.find(item=>item.title===tab)!;
 
   return <div className="shell"><aside className="sidebar">
@@ -212,8 +197,6 @@ function LedgerApp() {
       {tab==='資產'&&<div className="assets-layout"><AssetsOverview key={refreshKey}/></div>}
       {tab==='帳單'&&<div className="bills-layout">
         <div className="bills-side">
-          {metrics&&<section className="panel stats" aria-label="每月收支">{metrics.map(item=><article className={'metric '+item.icon} key={item.label}>
-            <div className="metric-title"><p>{item.label}</p><span className="icon-tile"><Icon name={item.icon}/></span></div><strong className={item.value.startsWith('NT$')?'':'unknown'}>{item.value}</strong><small>{item.detail}</small></article>)}</section>}
           {progress}
         </div>
         <div className="bills-main">
@@ -235,32 +218,9 @@ function LedgerApp() {
           </section>
           {otherDrafts.length>0&&<section id="pending-bills" className="panel" aria-label="其他待處理"><h2 tabIndex={-1}>其他月份待處理 <span className="count">{otherDrafts.length}</span></h2>
             <div className="bill-rows">{otherDrafts.map(draft=><DraftRow key={draft.id} draft={draft} busy={busy} showMonth open={()=>openDraft(draft)}/>)}</div></section>}
-          {monthlyTrend}
           <details className="panel removed"><summary>已移除清單（{data.bills.filter(b=>b.voidedOn).length}）</summary><div className="bill-rows"><BillList bills={data.bills.filter(b=>b.voidedOn)} busy={busy} send={send} edit={editBill} showMonth/></div></details>
         </div>
       </div>}
-      {tab==='收入與投資'&&<section id="investment-form" className="panel income-form" aria-label="本月收入與投資">
-        <div className="section-title"><h2>{monthLabel(month)}收入與投資</h2><span className={'badge '+(report.salaryReceived?'done':'pending')}>{report.salaryReceived?'薪資已入帳':'薪資為預估'}</span></div>
-        <p>還不確定的金額可以留白；確定沒有，請填 0。</p>
-        <TrackedForm key={month+'-income'} className="income-grid" onSave={async form=>!!await send('month_income',{month,salary:Number(form.get('salary')),receivedOn:form.get('receivedOn'),
-          amount:optionalAmount(form.get('amount')),dividends:optionalAmount(form.get('dividends'))},'已儲存本月收入與投資。')}>
-          <fieldset><legend><span className="icon-tile"><Icon name="income"/></span>薪資</legend>
-            <label>薪資金額<input name="salary" type="number" inputMode="numeric" min="0" max="999999999" step="1" required defaultValue={report.salary||''} placeholder="例如 68000"/></label>
-            <small className="field-hint">只能填數字，不用加逗號或 NT$</small>
-            <label>實際入帳日（未入帳留白）<input id="salary-received" name="receivedOn" type="date" max={today} defaultValue={data.salaryReceipts?.[month]??''}/></label>
-          </fieldset>
-          <fieldset><legend><span className="icon-tile"><Icon name="report"/></span>投資</legend>
-            <label>本月新投入<input id="investment-amount" name="amount" type="number" inputMode="numeric" min="0" max="999999999" step="1" placeholder="待填寫" defaultValue={investment?.amount??''}/></label>
-            <label>本月股息<input name="dividends" type="number" inputMode="numeric" min="0" max="999999999" step="1" placeholder="待填寫" defaultValue={investment?.dividends??''}/></label>
-          </fieldset>
-          <details className="help"><summary>怎麼填？</summary>
-            <p>薪資：{data.salary?`預設月薪 ${money(data.salary)}，可逐月修改`:'每月填一次實際薪資'}；填入實際入帳日才算已入帳。</p>
-            <p>投入：本月從生活資金新撥入投資的金額；賣出後再買進不重複計入。例如轉 10,000 元到證券帳戶就填 10,000。</p>
-            <p>股息：本月實際收到的股息總額。</p>
-          </details>
-          <div className="form-actions"><button disabled={busy} className="primary">儲存收入與投資</button></div>
-        </TrackedForm>
-      </section>}
     </>}
   </main></div>;
 }
