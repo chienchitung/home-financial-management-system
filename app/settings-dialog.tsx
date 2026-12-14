@@ -159,7 +159,7 @@ function DriveSyncCard({ open }: { open: boolean }) {
           <dl className="prop-list">
             <div><dt>LEDGER_URL</dt><dd><code>{origin}</code><button type="button" className="text-button" onClick={() => copy('url', origin)}>{copied === 'url' ? '已複製' : '複製'}</button></dd></div>
             <div><dt>LEDGER_KEY</dt><dd>上方的同步金鑰</dd></div>
-            <div><dt>FOLDER_ID</dt><dd>對帳單資料夾網址中 <code>folders/</code> 後面那串</dd></div>
+            <div><dt>FOLDER_ID</dt><dd>對帳單<strong>最上層</strong>資料夾網址中 <code>folders/</code> 後面那串（底下的年份資料夾都會檢查，不用每年改）</dd></div>
           </dl></li>
         <li>上方選擇 <code>setup</code> 按「執行」並允許權限。之後每天早上自動檢查；想馬上更新就執行 <code>syncStatements</code>。</li>
       </ol>

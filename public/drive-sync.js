@@ -4,10 +4,12 @@
  * 設定（Apps Script 左側「專案設定」→「指令碼屬性」新增三項）：
  *   LEDGER_URL  帳本網址，例如 https://你的帳本.vercel.app
  *   LEDGER_KEY  在帳本「設定 → Google Drive 自動匯入」建立的同步金鑰
- *   FOLDER_ID   對帳單資料夾的 ID（打開資料夾，網址 folders/ 後面那一串）
+ *   FOLDER_ID   對帳單最上層資料夾的 ID（打開資料夾，網址 folders/ 後面那一串）。
+ *               放最上層即可：底下的年份資料夾（2026、2027…）都會自動檢查，不用每年改。
  *
  * 第一次：上方選 setup 再按「執行」，依畫面允許權限。之後每天早上 7 點左右自動檢查；
- * 想立刻更新，選 syncStatements 按「執行」。子資料夾也會一併檢查，已送過的檔案不會重複上傳。
+ * 想立刻更新，選 syncStatements 按「執行」。子資料夾也會一併檢查（名稱含「證券」的資料夾略過，
+ * 證券對帳單目前不能自動匯入），已送過的檔案不會重複上傳。
  */
 function syncStatements() {
   var props = PropertiesService.getScriptProperties();
@@ -55,7 +57,10 @@ function collectPdfs_(folder, out) {
   var files = folder.getFilesByType(MimeType.PDF);
   while (files.hasNext()) out.push(files.next());
   var folders = folder.getFolders();
-  while (folders.hasNext()) collectPdfs_(folders.next(), out);
+  while (folders.hasNext()) {
+    var child = folders.next();
+    if (child.getName().indexOf('證券') < 0) collectPdfs_(child, out);
+  }
 }
 
 function check_(response) {
