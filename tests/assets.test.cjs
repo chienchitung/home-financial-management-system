@@ -46,3 +46,9 @@ test('holdings use each broker\'s last statement, convert foreign ones and show 
   assert.equal(summarizeHoldings(withHoldings,'2026-01').items.length,3);
   assert.equal(summarizeHoldings(data,'2026-02'),undefined);
 });
+
+test('holdings without a cost show no gain instead of zero',()=>{
+  const {summarizeHoldings}=require(path.join(temporary,'assets.js'));
+  const summary=summarizeHoldings({...data,holdings:[{month:'2026-02',asOf:'2026-02-20',broker:'丁證券',market:'TW',symbol:'0096',name:'測試ETF',currency:'TWD',shares:10,cost:null,value:1000,gain:null,dividends:null}]},'2026-02');
+  assert.equal(summary.items[0].gainTwd,null);assert.equal(summary.gain,0);assert.equal(summary.gainUnknown,true);
+});

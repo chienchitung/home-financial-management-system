@@ -8,7 +8,8 @@ export type FxRate = { currency: string; rate: number; asOf: string };
 /** One line of a brokerage statement: what was held at that statement's date. */
 export type HoldingRow = {
   month: string; asOf: string; broker: string; market: string; symbol: string; name: string; currency: string;
-  shares: number; cost: number; value: number; gain: number; dividends: number | null;
+  /** Cost and unrealized gain are null when the broker's statement does not give them. */
+  shares: number; cost: number | null; value: number; gain: number | null; dividends: number | null;
 };
 export type AssetData = { available: boolean; rows: AssetRow[]; rates: FxRate[]; holdings?: HoldingRow[] };
 
@@ -16,13 +17,13 @@ export type HoldingKind = 'stock' | 'etf' | 'foreign';
 export type Holding = HoldingRow & {
   kind: HoldingKind;
   /** Amounts in NT$ at the rates used for the balances. */
-  valueTwd: number; costTwd: number; gainTwd: number; dividendsTwd: number | null;
+  valueTwd: number; costTwd: number | null; gainTwd: number | null; dividendsTwd: number | null;
   share: number;
   /** Shares added since the broker's previous statement (regular purchases), when known. */
   added?: number;
 };
 export type HoldingSummary = {
-  month: string; asOf: string; total: number; gain: number; dividends: number; brokers: string[];
+  month: string; asOf: string; total: number; gain: number; gainUnknown: boolean; dividends: number; brokers: string[];
   groups: { kind: HoldingKind; label: string; value: number; share: number }[];
   items: Holding[];
 };
@@ -105,7 +106,7 @@ export function summarizeHoldings(data: AssetData, month: string): HoldingSummar
       const before = previous ? all.find(item => inAccount(item, previous) && item.symbol === row.symbol) : undefined;
       const added = previous ? Math.round((row.shares - (before?.shares ?? 0)) * 10000) / 10000 : undefined;
       items.push({ ...row, kind: holdingKind(row), share: 0,
-        valueTwd: Math.round(row.value * fx), costTwd: Math.round(row.cost * fx), gainTwd: Math.round(row.gain * fx),
+        valueTwd: Math.round(row.value * fx), costTwd: row.cost === null ? null : Math.round(row.cost * fx), gainTwd: row.gain === null ? null : Math.round(row.gain * fx),
         dividendsTwd: row.dividends === null ? null : Math.round(row.dividends * fx),
         ...(added ? { added } : {}) });
     }
@@ -121,7 +122,8 @@ export function summarizeHoldings(data: AssetData, month: string): HoldingSummar
   return {
     month, total, groups, items,
     asOf: items.reduce((latest, item) => item.asOf > latest ? item.asOf : latest, ''),
-    gain: items.reduce((sum, item) => sum + item.gainTwd, 0),
+    gain: items.reduce((sum, item) => sum + (item.gainTwd ?? 0), 0),
+    gainUnknown: items.some(item => item.gainTwd === null),
     dividends: items.reduce((sum, item) => sum + (item.dividendsTwd ?? 0), 0),
     brokers: [...new Set(items.map(item => item.broker))],
   };

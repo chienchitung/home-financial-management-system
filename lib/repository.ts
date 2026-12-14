@@ -447,8 +447,8 @@ export async function loadAssets(): Promise<AssetData> {
   return {
     available: rows.rows.length > 0,
     holdings: holdings.rows.map(row => ({ month: row.statement_month, asOf: row.as_of, broker: row.broker, market: row.market,
-      symbol: row.symbol, name: row.name, currency: row.currency, shares: Number(row.shares), cost: Number(row.total_cost ?? 0),
-      value: Number(row.market_value ?? 0), gain: Number(row.unrealized_pl ?? 0), dividends: row.cum_dividends === null ? null : Number(row.cum_dividends) })),
+      symbol: row.symbol, name: row.name, currency: row.currency, shares: Number(row.shares), cost: row.total_cost === null ? null : Number(row.total_cost),
+      value: Number(row.market_value ?? 0), gain: row.unrealized_pl === null ? null : Number(row.unrealized_pl), dividends: row.cum_dividends === null ? null : Number(row.cum_dividends) })),
     rows: rows.rows.map(row => ({ month: row.month, kind: row.kind, institution: row.institution, label: row.label, currency: row.currency,
       amount: Number(row.amount), amountTwd: Number(row.amount_twd), asOf: row.as_of })),
     rates: rates.rows.map(row => ({ currency: row.currency, rate: Number(row.rate), asOf: row.as_of })),

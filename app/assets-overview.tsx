@@ -95,10 +95,10 @@ function Holdings({ summary }: { summary: HoldingSummary }) {
   const several = summary.brokers.length > 1;
   return <section className="panel holdings-panel" aria-labelledby="holdings-title">
     <div className="section-title wrap"><div><h2 id="holdings-title">持股明細</h2>
-      <small>{summary.brokers.join('、')}對帳單，{day(summary.asOf)} 收盤價；股數的「+」是比上一期多買的。</small></div></div>
+      <small>{summary.brokers.join('、')}，最新資料 {day(summary.asOf)}；股數的「+」是比上一期多買的。</small></div></div>
     <div className="holding-figures">
       <div><span>市值</span><strong>{money(summary.total)}</strong></div>
-      <div><span>未實現損益</span><strong className={summary.gain >= 0 ? 'up' : 'down'}>{signed(summary.gain)}</strong></div>
+      <div><span>未實現損益{summary.gainUnknown && '（不含沒有成本的標的）'}</span><strong className={summary.gain >= 0 ? 'up' : 'down'}>{signed(summary.gain)}</strong></div>
       <div><span>累計股利</span><strong>{money(summary.dividends)}</strong></div>
     </div>
     <div className="composition holding-mix" aria-hidden="true">{summary.groups.map(group =>
@@ -113,7 +113,9 @@ function Holdings({ summary }: { summary: HoldingSummary }) {
         <td data-label="股數">{shares(item.shares)}{item.added ? <small className="added">{item.added > 0 ? '+' : '−'}{shares(Math.abs(item.added))}</small> : null}</td>
         <td data-label="市值">{money(item.valueTwd)}{item.currency !== 'TWD' && <small>{item.currency} {new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(item.value)}</small>}</td>
         <td data-label="占比">{percent(item.share)}</td>
-        <td data-label="未實現損益" className={item.gainTwd >= 0 ? 'up' : 'down'}>{signed(item.gainTwd)}<small>{gainRate(item.gainTwd, item.costTwd).trim()}</small></td>
+        {item.gainTwd === null || item.costTwd === null
+          ? <td data-label="未實現損益" title="對帳單沒有提供成本">—</td>
+          : <td data-label="未實現損益" className={item.gainTwd >= 0 ? 'up' : 'down'}>{signed(item.gainTwd)}<small>{gainRate(item.gainTwd, item.costTwd).trim()}</small></td>}
         <td data-label="累計股利">{item.dividendsTwd === null ? '—' : money(item.dividendsTwd)}</td>
       </tr>)}</tbody>
     </table>
