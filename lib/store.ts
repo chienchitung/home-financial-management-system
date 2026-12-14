@@ -57,6 +57,18 @@ function billFields(data: Snapshot, input: Record<string, unknown>, bill: Draft)
     source: input.source, scheduleId, autoDebit: input.autoDebit === true,
     coveredByCard: input.source === 'paper' && input.coveredByCard === true } as const;
 }
+/** Words a bill's printed name may use for the same kind of fixed bill. */
+const billKinds = [/電費|電力|台電/, /水費|自來水|水務|水公司/, /瓦斯|天然氣|燃氣/, /電信|中華電|台灣大|遠傳|台哥大|亞太/, /管理費/];
+/**
+ * The fixed paper bill a photographed bill belongs to: due that month, not received yet,
+ * and named alike (one name contains the other, or both are the same kind, e.g. 台電電費 and 電費).
+ */
+export function matchSchedule(data: Snapshot, title: string, month: string) {
+  const taken = (id: string) => data.bills.some(bill => !bill.voidedOn && bill.month === month && bill.scheduleId === id)
+    || data.drafts.some(draft => draft.month === month && draft.scheduleId === id);
+  const alike = (name: string) => name.includes(title) || title.includes(name) || billKinds.some(kind => kind.test(name) && kind.test(title));
+  return (data.schedules ?? []).find(item => item.source === 'paper' && isExpected(item, month) && !taken(item.id) && alike(item.title));
+}
 export type ApplyOptions = { attachmentExists: (id: string) => boolean };
 const fileAttachmentExists = (id: string) => existsSync(join(directory, 'attachments', id + '.json'));
 
@@ -119,7 +131,10 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
       const title = typeof input.title === 'string' && titleValid(input.title) ? input.title.trim() : '';
       const amount = amountValid(input.amount) && input.amount > 0 ? input.amount : undefined;
       const due = dateValid(input.due) ? input.due : '';
-      data.drafts.push({ id: randomUUID(), title, month: input.month, due, amount: amount ?? 0, source: 'paper', manual: true, amountUnfilled: amount === undefined, attachmentId });
+      // A photo of a fixed bill (電費, 水費, 瓦斯…) is filed under that fixed bill, so the month's checklist shows it as received.
+      const schedule = title ? matchSchedule(data, title, input.month) : undefined;
+      data.drafts.push({ id: randomUUID(), title: schedule?.title ?? title, month: input.month, due, amount: amount ?? 0, source: 'paper', manual: true,
+        amountUnfilled: amount === undefined, attachmentId, ...(schedule ? { scheduleId: schedule.id } : {}) });
       reopen(data, input.month);
       break;
     }

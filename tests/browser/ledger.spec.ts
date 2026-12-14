@@ -207,6 +207,12 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   const [box,chart]=await Promise.all([tip.boundingBox(),page.locator('.bars-scroll').boundingBox()]);
   expect(box!.x).toBeGreaterThanOrEqual(chart!.x);expect(box!.x+box!.width).toBeLessThanOrEqual(chart!.x+chart!.width+1);
   if (info.project.name!=='mobile') { await page.mouse.move(0,0); await expect(tip).toHaveCount(0); }
+  else {
+    // Phones have no hover to leave: tapping anywhere else closes the card, even where the tap moves no focus (iOS Safari).
+    await page.locator('.bar-hit').nth(4).evaluate(el=>el.addEventListener('focusout',event=>event.stopPropagation()));
+    const heading=(await page.getByRole('heading',{name:'每月收入與支出'}).boundingBox())!;
+    await page.touchscreen.tap(heading.x+5,heading.y+5); await expect(tip).toHaveCount(0);
+  }
   await hits.nth(1).focus();await expect(tip).toContainText('2026 年 2 月');await expect(tip).toContainText('NT$ 65,000');
   await hits.nth(0).focus();await expect(tip.locator('.onetime')).toContainText('一次性收入NT$ 50,000');
   await expect(tip.locator('.total')).toContainText('NT$ 80,000');
@@ -316,3 +322,4 @@ test('the bills tab ranks this month\'s cards and household bills', async ({ pag
   await expect(panel.locator('.household li')).toContainText(['電費']);
   await expect(panel.locator('.household li')).toContainText('11%');
 });
+

@@ -116,6 +116,17 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
   }, []);
   /** The month under the pointer, or tapped/focused on touch and keyboard. */
   const [active, setActive] = useState<number | null>(null);
+  // A tapped month stays open until the user taps or clicks anywhere outside the bars (phones have no hover to leave).
+  useEffect(() => {
+    if (active === null) return;
+    const close = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest('.bar-hit, .bar-tip')) setActive(null);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setActive(null); };
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
+  }, [active]);
   const height = 244, top = 26, bottom = 218, left = 44, right = 34;
   // Fill the width exactly: the chart is drawn at 1:1, so the hover areas (HTML, in pixels)
   // line up with the bars (SVG). Only very long periods scroll sideways.

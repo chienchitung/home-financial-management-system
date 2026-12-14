@@ -132,3 +132,21 @@ test('bill breakdown ranks cards and household bills and compares a household bi
   assert.deepEqual(result.household.map(item=>[item.label,item.amount,item.previous]),[['電費',2600,1800],['水費',400,420]]);
   assert.deepEqual([result.cardTotal,result.householdTotal,result.total],[17000,3000,20000]);
 });
+
+test('a photographed bill is filed under the fixed bill it names, once per period',()=>{
+  write();const id='2f8fad5b-d9cb-469f-a165-70867728950e';
+  fs.mkdirSync(path.join(process.env.LEDGER_DATA_DIR,'attachments'),{recursive:true});
+  fs.writeFileSync(path.join(process.env.LEDGER_DATA_DIR,'attachments',id+'.json'),'{}');
+  for (const [title,startMonth] of [['電費','2026-11'],['水費','2026-11'],['瓦斯費','2026-10']])
+    mutate({action:'schedule',title,source:'paper',startMonth,interval:2,dueDay:20,autoDebit:false,coveredByCard:false});
+  const schedules=read().schedules;const idOf=title=>schedules.find(item=>item.title===title).id;
+  const photo=(title,month='2026-11')=>{mutate({action:'photo_draft',month,attachmentId:id,title,amount:900});return read().drafts.at(-1);};
+  let draft=photo('台電電費');assert.deepEqual([draft.title,draft.scheduleId],['電費',idOf('電費')]);
+  draft=photo('台灣自來水');assert.deepEqual([draft.title,draft.scheduleId],['水費',idOf('水費')]);
+  draft=photo('台電電費');assert.deepEqual([draft.title,draft.scheduleId],['台電電費',undefined],'the period already has its 電費');
+  draft=photo('欣欣天然氣');assert.equal(draft.scheduleId,undefined,'瓦斯 is not due in November');
+  draft=photo('欣欣天然氣','2026-12');assert.deepEqual([draft.title,draft.scheduleId],['瓦斯費',idOf('瓦斯費')]);
+  draft=photo('中華電信');assert.equal(draft.scheduleId,undefined);
+  mutate({action:'confirm',id:read().drafts[0].id,title:'電費',month:'2026-11',due:'2026-11-20',amount:900,source:'paper',scheduleId:idOf('電費')});
+  assert.ok(checklist(read(),'2026-11').find(item=>item.title==='電費').bill);
+});
