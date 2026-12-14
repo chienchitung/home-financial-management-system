@@ -11,7 +11,7 @@ import { formatSize, prepareImage, UPLOAD_LIMIT_BYTES } from './image-resize';
 import { SettingsDialog } from './settings-dialog';
 import { AccountMenu } from './account-menu';
 import { ImportsPanel } from './imports-panel';
-import { BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './bill-manager';
+import { BillBreakdown, BillEditor, BillList, DraftRow, MonthBills, ScheduleSettings } from './bill-manager';
 
 const sections = [
   { title: '總覽', icon: 'dashboard', heading: '收支概況', subtitle: '依銀行與信用卡對帳單計算的長期平均' },
@@ -199,6 +199,7 @@ function LedgerApp() {
       {tab==='帳單'&&<div className="bills-layout">
         <div className="bills-side">
           {progress}
+          <BillBreakdown data={data} month={month}/>
         </div>
         <div className="bills-main">
           {startCard}

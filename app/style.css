@@ -651,6 +651,23 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   .account-list .as-of { grid-row: 2; }
 }
 
+.bill-breakdown .hint { margin: -4px 0 4px; color: var(--ink-3); font-size: var(--fs-sm); }
+.breakdown-group { padding-top: 14px; }
+.breakdown-group + .breakdown-group { margin-top: 14px; border-top: 1px solid var(--line); }
+.breakdown-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.breakdown-head h3 { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); font-weight: 600; }
+.breakdown-head strong { font-variant-numeric: tabular-nums; }
+.breakdown-group .empty-state { margin: 0; font-size: var(--fs-sm); }
+.breakdown-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.breakdown-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
+.breakdown-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.breakdown-amount { font-weight: 650; font-variant-numeric: tabular-nums; }
+.breakdown-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.breakdown-bar i { display: block; height: 100%; border-radius: 3px; background: var(--expense); }
+.breakdown-group.household .breakdown-bar i { background: var(--invest); }
+.breakdown-list small { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.breakdown-list small .jump { color: var(--danger); font-weight: 600; }
+
 /* ---------- Responsive ---------- */
 /* Large monitors: use the width for a second column instead of leaving it empty. */
 @media (min-width: 1600px) {

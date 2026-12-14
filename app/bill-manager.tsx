@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { TrackedForm, useFormSafety } from './form-safety';
 import type { Bill, Draft, Ledger, Schedule, SendAction } from '../lib/model';
-import { checklist, isExpected, money, needsPayment, taipeiToday } from '../lib/summary';
+import { billBreakdown, type BreakdownRow, checklist, isExpected, money, needsPayment, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
 
 const SourceIcon = ({ source }: { source: Draft['source'] }) =>
@@ -161,4 +161,31 @@ export function ScheduleSettings({ data, month, busy, send, next, close }: { dat
 /** Joins short facts with a middle dot; each fact (e.g. a date) wraps as a whole, never mid-date. */
 function Parts({ items }: { items: (string | false | undefined)[] }) {
   return <>{items.filter(Boolean).map((item, index) => <span key={index} className="nowrap">{index ? ' · ' : ''}{item}</span>)}</>;
+}
+
+const shortMoney = (amount: number) => new Intl.NumberFormat('zh-TW').format(amount);
+
+/** Which card cost the most this month, and what the household bills (water, power, gas…) came to. */
+export function BillBreakdown({ data, month }: { data: Ledger; month: string }) {
+  const breakdown = billBreakdown(data, month);
+  const largest = Math.max(1, ...breakdown.cards.map(item => item.amount), ...breakdown.household.map(item => item.amount));
+  const group = (title: string, kind: 'card' | 'household', rows: BreakdownRow[], total: number, empty: string) =>
+    <div className={'breakdown-group '+kind}>
+      <div className="breakdown-head"><h3>{title}</h3><strong>{money(total)}</strong></div>
+      {rows.length===0?<p className="empty-state">{empty}</p>:<ol className="breakdown-list">{rows.map(item=>{
+        const share = breakdown.total>0 ? Math.round(item.amount/breakdown.total*100) : 0;
+        const change = item.previous!==undefined && item.previous>0 ? Math.round((item.amount-item.previous)/item.previous*100) : undefined;
+        return <li key={item.id}>
+          <span className="breakdown-label">{item.label}</span>
+          <span className="breakdown-amount">{item.amount===0?'免繳':shortMoney(item.amount)}</span>
+          <span className="breakdown-bar" aria-hidden="true"><i style={{width:`${item.amount/largest*100}%`}}/></span>
+          <small>{item.amount>0?`${share}%`:''}{item.previous!==undefined&&<span className={change!==undefined&&change>=30?'jump':''}>{item.amount>0?' · ':''}上期 {shortMoney(item.previous)}{change!==undefined&&change>=30?`（+${change}%）`:''}</span>}</small>
+        </li>;})}</ol>}
+    </div>;
+  return <section className="panel bill-breakdown" aria-label="本月帳單排行">
+    <div className="section-title"><h2>{Number(month.slice(5))} 月帳單排行</h2></div>
+    <p className="hint">只算已確認的帳單，依帳單月份。</p>
+    {group('信用卡','card',breakdown.cards,breakdown.cardTotal,'這個月沒有信用卡帳單。')}
+    {group('生活費','household',breakdown.household,breakdown.householdTotal,'還沒有水電瓦斯帳單，可在「固定帳單設定」加入。')}
+  </section>;
 }

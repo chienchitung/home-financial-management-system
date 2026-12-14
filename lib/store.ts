@@ -139,7 +139,8 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
       requireValue(draft, '草稿已確認或不存在。');
       requireValue(draft.source !== 'bank', '存款對帳單僅供查閱，不轉成帳單支出。');
       const fields = billFields(data, input, draft);
-      data.bills.push({ ...draft, ...fields, original: original(draft) });
+      // A confirmed bill always has a checked amount; the draft's "not filled yet" flag does not carry over.
+      data.bills.push({ ...draft, ...fields, amountUnfilled: undefined, original: original(draft) });
       data.drafts = data.drafts.filter(item => item.id !== draft.id);
       reopen(data, draft.month, fields.month);
       break;

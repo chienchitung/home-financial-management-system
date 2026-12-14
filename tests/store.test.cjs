@@ -117,3 +117,18 @@ test('a card statement creates its bill, updates it while unpaid and leaves a pa
   assert.equal(read().bills[0].amount,1600);
   assert.throws(()=>mutate({action:'statement_bill',title:'',month:'2026-11',due:'2999-12-11',amount:1}),/不完整/);
 });
+
+test('bill breakdown ranks cards and household bills and compares a household bill with its last period',()=>{
+  const {billBreakdown}=require(path.join(temporary,'compiled/summary.js'));
+  const bill=(id,fields)=>({id,title:id,month:'2026-11',due:'2026-11-20',amount:1000,source:'paper',...fields});
+  const data={...fixture(),bills:[
+    bill('甲信用卡',{source:'card',amount:5000}),bill('乙信用卡',{source:'card',amount:12000}),bill('丙信用卡',{source:'card',amount:0}),
+    bill('電費',{amount:2600,scheduleId:'power'}),bill('old-power',{title:'電費（舊名）',month:'2026-09',amount:1800,scheduleId:'power'}),
+    bill('水費',{amount:400}),bill('水費-上期',{title:'水費',month:'2026-09',amount:420}),
+    bill('電信',{amount:699,coveredByCard:true}),bill('作廢',{source:'card',amount:9999,voidedOn:'2026-11-02'}),
+    bill('下個月',{source:'card',month:'2026-12',amount:7000})]};
+  const result=billBreakdown(data,'2026-11');
+  assert.deepEqual(result.cards.map(item=>[item.label,item.amount]),[['乙',12000],['甲',5000],['丙',0]]);
+  assert.deepEqual(result.household.map(item=>[item.label,item.amount,item.previous]),[['電費',2600,1800],['水費',400,420]]);
+  assert.deepEqual([result.cardTotal,result.householdTotal,result.total],[17000,3000,20000]);
+});

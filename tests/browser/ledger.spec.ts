@@ -298,3 +298,21 @@ test('the account chip waits for the session instead of flashing the local label
   await expect(page.getByRole('button',{name:'帳號：本機帳本'})).toBeVisible();
   await expect(page.getByRole('status',{name:'讀取帳號中'})).toHaveCount(0);
 });
+
+test('the bills tab ranks this month\'s cards and household bills', async ({ page, request }) => {
+  const month=(await (await request.get('/api/ledger')).json()).month;
+  const add=async(fields:Record<string,unknown>)=>{
+    const ledger=await (await request.post('/api/ledger',{data:{action:'manual_draft',month}})).json();
+    await request.post('/api/ledger',{data:{action:'confirm',id:ledger.drafts.at(-1).id,month,due:month+'-28',...fields}});
+  };
+  await add({title:'甲銀行信用卡',amount:3000,source:'card'});
+  await add({title:'乙銀行信用卡',amount:9000,source:'card'});
+  await add({title:'電費',amount:1500,source:'paper'});
+  await page.goto('/');
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
+  const panel=page.getByRole('region',{name:'本月帳單排行'});
+  await expect(panel.locator('.card .breakdown-label')).toHaveText(['乙銀行','甲銀行']);
+  await expect(panel.locator('.card .breakdown-head')).toContainText('NT$ 12,000');
+  await expect(panel.locator('.household li')).toContainText(['電費']);
+  await expect(panel.locator('.household li')).toContainText('11%');
+});

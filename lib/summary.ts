@@ -41,3 +41,26 @@ export function autoSettleCandidates(data: Snapshot, today: string, matches: Rec
   return data.bills.filter(bill => needsPayment(bill) && bill.autoDebit && !!bill.due && (bill.due <= today || !!matches[bill.id]));
 }
 export const money = (amount: number) => 'NT$ ' + new Intl.NumberFormat('zh-TW').format(amount);
+
+export type BreakdownRow = { id: string; label: string; amount: number; previous?: number };
+/**
+ * A month's confirmed bills split into credit cards and household bills (water, power, gas…), largest first.
+ * Household bills already paid on a card are left out: their money is inside that card's bill.
+ * `previous` is the same household bill's last earlier amount, to spot a bill that jumped.
+ */
+export function billBreakdown(data: Snapshot, month: string) {
+  const live = data.bills.filter(bill => !bill.voidedOn && bill.source !== 'bank');
+  const row = (bill: Bill): BreakdownRow => ({ id: bill.id, amount: bill.amount,
+    label: bill.source === 'card' ? bill.title.replace(/(信用卡|卡費)$/, '').trim() || bill.title : bill.title });
+  const sameBill = (a: Bill, b: Bill) => a.scheduleId ? a.scheduleId === b.scheduleId : a.title === b.title;
+  const order = (a: BreakdownRow, b: BreakdownRow) => b.amount - a.amount || a.label.localeCompare(b.label, 'zh-TW');
+  const inMonth = live.filter(bill => bill.month === month);
+  const cards = inMonth.filter(bill => bill.source === 'card').map(row).sort(order);
+  const household = inMonth.filter(bill => bill.source !== 'card' && !bill.coveredByCard).map(bill => {
+    const earlier = live.filter(other => other.month < month && other.source !== 'card' && sameBill(bill, other))
+      .sort((a, b) => b.month.localeCompare(a.month))[0];
+    return { ...row(bill), ...(earlier ? { previous: earlier.amount } : {}) };
+  }).sort(order);
+  const total = (rows: BreakdownRow[]) => rows.reduce((sum, item) => sum + item.amount, 0);
+  return { cards, household, cardTotal: total(cards), householdTotal: total(household), total: total(cards) + total(household) };
+}
