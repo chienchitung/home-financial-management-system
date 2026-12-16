@@ -338,3 +338,21 @@ test('the settings sheet shows its content instead of collapsing', async ({ page
   expect(body.height).toBeGreaterThan(200);
   await expect(dialog.getByLabel('API key')).toBeInViewport();
 });
+
+test('fixed-bill settings keep checkboxes small and fields inside the card', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
+  await page.getByRole('button',{name:/固定帳單設定/}).click();
+  const panel=page.getByRole('region',{name:'固定帳單設定'});
+  const card=(await panel.boundingBox())!;
+  for (const name of ['自動扣款','固定帳單由信用卡代繳']) {
+    const box=(await panel.getByRole('checkbox',{name}).boundingBox())!;
+    expect(box.width).toBeLessThan(24);
+    const label=(await panel.locator('.check-label',{hasText:name}).boundingBox())!;
+    expect(label.height).toBeLessThan(48);
+  }
+  for (const name of ['起始月份','最後一期（選填）']) {
+    const box=(await panel.getByLabel(name).boundingBox())!;
+    expect(box.x+box.width).toBeLessThanOrEqual(card.x+card.width);
+  }
+});

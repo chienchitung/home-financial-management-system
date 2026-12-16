@@ -108,6 +108,12 @@ input:hover, select:hover { border-color: var(--ink-3); }
 input:focus, select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent); }
 input::placeholder { color: var(--ink-3); }
 input[type=checkbox] { min-height: auto; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--brand); }
+/* Form rules that stretch fields to full width must not stretch a checkbox: in Safari that squeezed its label into one character per line. */
+.check-label input[type=checkbox] { flex: none; width: 17px; max-width: 17px; }
+.check-label { min-width: 0; }
+/* iOS draws date and month fields at a fixed native width that will not shrink, so they ran past the card; draw them like the other fields. */
+input[type=month], input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; text-align: left; }
+input::-webkit-date-and-time-value { text-align: left; }
 input[type=file] { width: 100%; }
 fieldset { min-width: 0; width: 100%; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); display: grid; gap: 12px; background: var(--surface); }
 legend { display: flex; align-items: center; gap: 9px; padding: 0 6px; font-weight: 700; }
