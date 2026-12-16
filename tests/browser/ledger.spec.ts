@@ -325,3 +325,16 @@ test('the bills tab ranks this month\'s cards and household bills', async ({ pag
   await expect(panel.locator('.household li')).toContainText('11%');
 });
 
+
+test('the settings sheet shows its content instead of collapsing', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.account-chip').click();await page.getByRole('menuitem',{name:'設定'}).click();
+  const dialog=page.getByRole('dialog',{name:'設定'});
+  await expect(dialog).toBeVisible();
+  // The body must keep its own height: in iOS Safari a flex: 1 body collapsed to a few pixels.
+  const flex=await dialog.locator('.sheet-body').evaluate(el=>getComputedStyle(el).flexBasis);
+  expect(flex).toBe('auto');
+  const body=(await dialog.locator('.sheet-body').boundingBox())!;
+  expect(body.height).toBeGreaterThan(200);
+  await expect(dialog.getByLabel('API key')).toBeInViewport();
+});
