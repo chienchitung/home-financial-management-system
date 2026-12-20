@@ -68,16 +68,24 @@ export function CashflowOverview() {
       <MonthlyBars months={summary.months} income={summary.income.average} daily={summary.daily.average}/>
       <details className="month-table"><summary>查看每月數字</summary><MonthTable months={summary.months}/></details>
     </section>
-    {summary.dailyGroups.length > 0 && <section className="panel" aria-labelledby="daily-groups-title">
-      <div className="section-title"><h2 id="daily-groups-title">日常支出花在哪裡</h2><strong className="figure">每月 {money(summary.daily.average)}</strong></div>
-      <small>每類的每月平均與占比；「現金與儲值」是提款與電子錢包儲值，看不到最後花在哪裡。</small>
-      <ul className="group-list daily-groups">{summary.dailyGroups.map(group => {
-        const total = summary.dailyGroups.reduce((sum, entry) => sum + entry.amount, 0);
-        return <li key={group.label}><div><span>{group.label}</span><b>{money(Math.round(group.amount / count))}<small>{percent(group.amount / total)}</small></b></div>
-          <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / total) }}/></span></li>;
-      })}</ul>
-    </section>}
     <div className="overview-split">
+      {summary.dailyGroups.length > 0 && <section className="panel" aria-labelledby="daily-groups-title">
+        <div className="section-title"><h2 id="daily-groups-title">日常支出花在哪裡</h2><strong className="figure">每月 {money(summary.daily.average)}</strong></div>
+        <small>每類的每月平均與占比；「現金與儲值」是提款與電子錢包儲值，看不到最後花在哪裡。</small>
+        <ul className="group-list daily-groups">{summary.dailyGroups.map(group => {
+          const total = summary.dailyGroups.reduce((sum, entry) => sum + entry.amount, 0);
+          return <li key={group.label}><div><span>{group.label}</span><b>{money(Math.round(group.amount / count))}<small>{percent(group.amount / total)}</small></b></div>
+            <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / total) }}/></span></li>;
+        })}</ul>
+      </section>}
+      <section className="panel" aria-labelledby="oneoff-title">
+        <div className="section-title"><h2 id="oneoff-title">大額一次性支出</h2><strong className="figure">{money(summary.oneoffTotal)}</strong></div>
+        <small>期間合計，不計入日常支出平均。</small>
+        {summary.oneoffGroups.length ? <ul className="group-list">{summary.oneoffGroups.map(group =>
+          <li key={group.label}><div><span>{group.label}</span><b>{money(group.amount)}</b></div>
+            <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.oneoffTotal) }}/></span></li>)}</ul>
+          : <p className="empty-state">這段期間沒有大額支出。</p>}
+      </section>
       <section className="panel" aria-labelledby="onetime-income-title">
         <div className="section-title"><h2 id="onetime-income-title">一次性收入</h2><strong className="figure income">{money(summary.onetimeIncome)}</strong></div>
         <small>年終、獎金、稿費、退稅等期間合計，不計入經常性收入平均。</small>
@@ -86,14 +94,6 @@ export function CashflowOverview() {
             <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.onetimeIncome) }}/></span></li>)}</ul>
           : <p className="empty-state">這段期間沒有一次性收入。</p>}
         {data.cashIncome && <CashIncomeEditor items={data.cashIncome} onChanged={load}/>}
-      </section>
-      <section className="panel" aria-labelledby="oneoff-title">
-        <div className="section-title"><h2 id="oneoff-title">大額一次性支出</h2><strong className="figure">{money(summary.oneoffTotal)}</strong></div>
-        <small>期間合計，不計入日常支出平均。</small>
-        {summary.oneoffGroups.length ? <ul className="group-list">{summary.oneoffGroups.map(group =>
-          <li key={group.label}><div><span>{group.label}</span><b>{money(group.amount)}</b></div>
-            <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.oneoffTotal) }}/></span></li>)}</ul>
-          : <p className="empty-state">這段期間沒有大額支出。</p>}
       </section>
       <section className="panel" aria-labelledby="invest-title">
         <div className="section-title"><h2 id="invest-title">投資淨投入</h2><strong className="figure">{money(summary.investedTotal)}</strong></div>
@@ -194,7 +194,7 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
   const height = 244, top = 26, bottom = 218, left = 44, right = 34;
   // Fill the width exactly: the chart is drawn at 1:1, so the hover areas (HTML, in pixels)
   // line up with the bars (SVG). Only very long periods scroll sideways.
-  const slot = Math.max(22, (available - left - right) / months.length);
+  const slot = Math.max(18, (available - left - right) / months.length);
   const narrow = slot < 44;
   const width = left + slot * months.length + right;
   // Scale to the everyday figures; a renovation month would otherwise flatten every other bar.

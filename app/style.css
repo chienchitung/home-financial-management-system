@@ -385,11 +385,11 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .figure-card small { font-size: var(--fs-sm); color: var(--ink-3); }
 .overview-empty { display: flex; gap: 16px; align-items: start; padding: 24px; }
 .overview-empty p { margin: 4px 0 0; color: var(--ink-2); }
-.group-list.daily-groups { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 28px; }
 .group-list.daily-groups .share > span { background: var(--expense); }
 .group-list.daily-groups b { display: inline-flex; align-items: baseline; white-space: nowrap; }
 .group-list.daily-groups b small { display: inline; margin: 0 0 0 6px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; }
-.overview-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+/* Breakdowns of the period: two by two on laptops, one column on phones and in the side column of large screens. */
+.overview-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .figure { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
 .group-list li > div { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
@@ -708,7 +708,7 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
     display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30%, 520px); column-gap: 20px; align-items: start;
   }
   .overview-layout > *, .assets-layout > * { grid-column: 1; }
-  .overview-layout > .overview-split { grid-column: 2; grid-row: 1 / span 5; grid-template-columns: 1fr; gap: 0; }
+  .overview-layout > .overview-split { grid-column: 2; grid-row: 1 / span 4; grid-template-columns: 1fr; gap: 0; }
   .assets-layout > .asset-list-panel { grid-column: 2; grid-row: 1 / span 3; }
   .bills-layout { grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; }
 }
@@ -716,13 +716,19 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   .bills-layout { grid-template-columns: minmax(0, 1fr); }
   .bills-side { grid-column: 1; grid-row: auto; position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .bills-main { grid-column: 1; grid-row: auto; }
-  .overview-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .overview-split > :last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
-  .summary-grid { grid-template-columns: 1fr; gap: 18px; }
-  .figure-card { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .summary-grid { grid-template-columns: 1fr; }
+  .figure-card { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .figure-card:first-child { padding-top: 0; border-top: 0; }
+  /* Narrow screens: each headline figure on one row (name left, amount right) so all three fit on the first screen. */
+  .summary-grid { gap: 12px; }
+  .figure-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; }
+  .figure-card .metric-title { margin: 0; }
+  .figure-card .icon-tile, .figure-card .range-bar { display: none; }
+  .figure-card strong { font-size: 22px; }
+  .figure-card .range, .figure-card small { grid-column: 1 / -1; }
+  .figure-card .range { margin-top: 2px; font-size: var(--fs-sm); }
   .overview-split { grid-template-columns: 1fr; gap: 0; }
   .bills-side { grid-template-columns: 1fr; }
   .review-grid { grid-template-columns: 1fr; }
@@ -770,7 +776,10 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   .month-picker { flex: 1; justify-content: center; }
   .panel { padding: 16px; border-radius: 12px; }
   .summary { padding: 18px 16px; }
-  .figure-card strong { font-size: 23px; }
+  /* The three ratios side by side; their explanations show on wider screens. */
+  .summary-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; padding-top: 12px; }
+  .summary-facts dd { font-size: var(--fs-lg, 18px); }
+  .summary-facts small { display: none; }
   .section-title { flex-wrap: wrap; row-gap: 4px; }
   .section-title > small { flex-basis: 100%; }
   .toolbar { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
