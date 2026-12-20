@@ -47,6 +47,11 @@ function original(draft: Draft) { return draft.original ?? { title: draft.title,
 function billFields(data: Snapshot, input: Record<string, unknown>, bill: Draft) {
   requireValue(titleValid(input.title) && validMonth(input.month) && dateValid(input.due) && amountValid(input.amount), '請核對名稱、月份、金額及期限。');
   requireValue(input.source === 'paper' || input.source === 'card', '請選擇固定帳單或信用卡。');
+  // The same bill photographed or typed twice: same month, same name and same amount as a bill already kept.
+  const same = (title: string) => title.replace(/\s+/g, '').replace(/臺/g, '台');
+  const twin = data.bills.find(item => item.id !== bill.id && !item.voidedOn && item.month === input.month
+    && item.amount === input.amount && same(item.title) === same(input.title as string));
+  requireValue(!twin, `${input.month} 已經有一張「${twin?.title}」${input.amount} 元的帳單，這張應該是重複的，可以刪除這份草稿。`);
   const scheduleId = typeof input.scheduleId === 'string' && input.scheduleId ? input.scheduleId : undefined;
   const schedule = data.schedules?.find(item => item.id === scheduleId);
   if (scheduleId) {

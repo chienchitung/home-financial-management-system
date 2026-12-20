@@ -150,3 +150,17 @@ test('a photographed bill is filed under the fixed bill it names, once per perio
   mutate({action:'confirm',id:read().drafts[0].id,title:'電費',month:'2026-11',due:'2026-11-20',amount:900,source:'paper',scheduleId:idOf('電費')});
   assert.ok(checklist(read(),'2026-11').find(item=>item.title==='電費').bill);
 });
+
+test('the same bill saved twice is caught; another month, amount or a removed copy is fine',()=>{
+  write();
+  const add=(fields)=>{mutate({action:'manual_draft',month:'2026-10'});const draft=read().drafts.at(-1);
+    return ()=>mutate({action:'confirm',id:draft.id,month:'2026-10',due:'2026-10-25',source:'paper',...fields});};
+  add({title:'臺北自來水',amount:220})();
+  assert.throws(add({title:'台北 自來水',amount:220}),/已經有一張「臺北自來水」220 元的帳單/);
+  add({title:'臺北自來水',amount:230})();
+  const kept=read().bills[0].id;mutate({action:'void_bill',id:kept});
+  add({title:'臺北自來水',amount:220})();
+  assert.equal(read().bills.filter(bill=>!bill.voidedOn).length,2);
+  const bill=read().bills.find(item=>!item.voidedOn&&item.amount===230);
+  assert.throws(()=>mutate({action:'edit_bill',id:bill.id,title:'臺北自來水',month:'2026-10',due:'2026-10-25',amount:220,source:'paper'}),/重複/);
+});

@@ -24,21 +24,21 @@ test('monthly checklist, editing, payment reversal and recoverable voiding', asy
   await expect(page.locator('#month-checklist')).toContainText('固定帳單已收到 1／1 份');
   await page.getByRole('button',{name:'本月帳單都已加入'}).click();
   await expect(page.getByRole('region',{name:'本月進度'})).toContainText('2／2');
-  const unpaidRow=page.locator('.record').filter({has:page.getByRole('button',{name:'電信測試'})});
+  const unpaidRow=page.locator('.record').filter({has:page.getByRole('button',{name:'電信測試',exact:true})});
   await expect(unpaidRow).toContainText('自動扣款');
   await unpaidRow.getByRole('button',{name:'記為已繳'}).click();
   await page.getByRole('button',{name:'儲存繳款',exact:true}).click();
   await expect(page.locator('.floating-notice')).toContainText('已記為已繳');
   await page.getByRole('button',{name:'帳單',exact:true}).click();
-  const row=page.locator('#month-checklist .record').filter({has:page.getByRole('button',{name:'電信測試'})});
+  const row=page.locator('#month-checklist .record').filter({has:page.getByRole('button',{name:'電信測試',exact:true})});
   await expect(row.locator('.badge')).toHaveText('已繳');
   await row.getByRole('button',{name:'撤銷已繳'}).click();
   await expect(row.getByRole('button',{name:'記為已繳'})).toBeVisible();
-  await row.getByRole('button',{name:'電信測試'}).click();
+  await row.getByRole('button',{name:'電信測試',exact:true}).click();
   await page.getByRole('region',{name:'修改帳單'}).getByLabel('應繳金額',{exact:true}).fill('1399');
   await page.getByRole('button',{name:'儲存修改'}).click();
   await expect(page.getByRole('region',{name:'本月資料完整度'})).toContainText('帳單待確認');
-  await row.getByRole('button',{name:'電信測試'}).click();
+  await row.getByRole('button',{name:'電信測試',exact:true}).click();
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'移除此帳單'}).click();
   await page.getByText('已移除清單（1）',{exact:true}).click();
@@ -355,4 +355,16 @@ test('fixed-bill settings keep checkboxes small and fields inside the card', asy
     const box=(await panel.getByLabel(name).boundingBox())!;
     expect(box.x+box.width).toBeLessThanOrEqual(card.x+card.width);
   }
+});
+
+test('a saved bill can be removed straight from its row', async ({ page, request }) => {
+  const month=(await (await request.get('/api/ledger')).json()).month;
+  const ledger=await (await request.post('/api/ledger',{data:{action:'manual_draft',month}})).json();
+  await request.post('/api/ledger',{data:{action:'confirm',id:ledger.drafts.at(-1).id,title:'測試水費',month,due:month+'-28',amount:220,source:'paper'}});
+  await page.goto('/');
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#month-checklist').getByRole('button',{name:'移除 測試水費'}).click();
+  await expect(page.locator('#month-checklist .record',{hasText:'測試水費'})).toHaveCount(0);
+  await expect(page.locator('details.removed summary')).toContainText('已移除清單（1）');
 });

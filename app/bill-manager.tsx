@@ -88,6 +88,9 @@ export function BillList({ bills, busy, send, edit, showMonth }: { bills: Bill[]
       {bill.voidedOn ? <button disabled={busy} onClick={()=>send('restore_bill',{id:bill.id},'已恢復帳單，請重新確認本月是否收齊。')}>恢復帳單</button>
         : bill.paidOn ? <button className="text-button" disabled={busy} onClick={()=>send('unpay',{id:bill.id},'已撤銷繳款紀錄，支出金額不變。')}>撤銷已繳</button>
         : !bill.coveredByCard && bill.amount>0 && payId!==bill.id && <button disabled={busy} onClick={()=>guard(()=>setPayId(bill.id))}>記為已繳</button>}
+      {!bill.voidedOn && <button type="button" className="text-button danger-text" aria-label={`移除 ${bill.title}`} disabled={busy} onClick={()=>{
+        if (window.confirm(`移除「${bill.title}」？移除後不再計入支出，仍可從已移除清單恢復。`)) void send('void_bill',{id:bill.id},'已移除帳單，可在已移除清單恢復。');
+      }}>移除</button>}
     </div>
     {payId===bill.id && !bill.paidOn && !bill.voidedOn && <TrackedForm className="inline payment-form" onSave={async form => !!await send('pay',{id:bill.id,date:form.get('date')},'已記為已繳。')} onSaved={()=>setPayId('')}><label>{bill.autoDebit?'扣款日':'繳款日'}<input name="date" type="date" required max={today} defaultValue={today}/></label><button disabled={busy} className="primary">儲存繳款</button><button type="button" onClick={event=>guard(()=>setPayId(''),event.currentTarget.closest('form'))}>取消</button></TrackedForm>}
   </div>;})}</>;
