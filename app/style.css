@@ -708,7 +708,14 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
     display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30%, 520px); column-gap: 20px; align-items: start;
   }
   .overview-layout > *, .assets-layout > * { grid-column: 1; }
-  .overview-layout > .overview-split { grid-column: 2; grid-row: 1 / span 4; grid-template-columns: 1fr; gap: 0; }
+  /* The side column spans the main column's rows. Those rows keep their own height and the last one takes
+     what is left, so a tall side column never opens gaps between the summary, the chart and the bills. */
+  .overview-layout:has(> .overview-split) { grid-template-rows: repeat(4, auto) 1fr; }
+  .assets-layout:has(> .asset-summary) { grid-template-rows: repeat(2, auto) 1fr; }
+  /* Spending breakdowns go to the side column; one-time income and investing stay under the chart, side by side. */
+  .overview-layout > .overview-split.spending { grid-column: 2; grid-row: 1 / span 5; grid-template-columns: 1fr; gap: 0; }
+  /* With the period buttons on top, the side column starts level with the summary card. */
+  .overview-layout:has(> .period-switch) > .overview-split.spending { grid-row: 2 / span 4; }
   .assets-layout > .asset-list-panel { grid-column: 2; grid-row: 1 / span 3; }
   .bills-layout { grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; }
 }

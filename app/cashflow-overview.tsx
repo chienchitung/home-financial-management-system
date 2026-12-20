@@ -68,7 +68,8 @@ export function CashflowOverview() {
       <MonthlyBars months={summary.months} income={summary.income.average} daily={summary.daily.average}/>
       <details className="month-table"><summary>查看每月數字</summary><MonthTable months={summary.months}/></details>
     </section>
-    <div className="overview-split">
+    {/* Where the money went: daily and one-off spending. */}
+    <div className="overview-split spending">
       {summary.dailyGroups.length > 0 && <section className="panel" aria-labelledby="daily-groups-title">
         <div className="section-title"><h2 id="daily-groups-title">日常支出花在哪裡</h2><strong className="figure">每月 {money(summary.daily.average)}</strong></div>
         <small>每類的每月平均與占比；「現金與儲值」是提款與電子錢包儲值，看不到最後花在哪裡。</small>
@@ -86,6 +87,8 @@ export function CashflowOverview() {
             <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.oneoffTotal) }}/></span></li>)}</ul>
           : <p className="empty-state">這段期間沒有大額支出。</p>}
       </section>
+    </div>
+    <div className="overview-split extras">
       <section className="panel" aria-labelledby="onetime-income-title">
         <div className="section-title"><h2 id="onetime-income-title">一次性收入</h2><strong className="figure income">{money(summary.onetimeIncome)}</strong></div>
         <small>年終、獎金、稿費、退稅等期間合計，不計入經常性收入平均。</small>
