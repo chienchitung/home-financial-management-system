@@ -31,6 +31,12 @@
   --oneoff: #eab5a4;
   --onetime: #9fd1b6;
   --invest: #3d6aa3;
+  /* Overview chart: red-green-safe earth tones; recurring dark, one-time light. */
+  --chart-income: #6d6857;
+  --chart-expense: #7f722f;
+  --chart-expense-soft: #f3f0e7;
+  --chart-onetime: #c7c3b8;
+  --chart-oneoff: #cec5a4;
   --warn: #7a4f0e;
   --warn-soft: #fbf0d9;
   --danger: #9b3524;
@@ -371,21 +377,21 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .metric-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .metric-title p { margin: 0; color: var(--ink-2); font-size: var(--fs-md); font-weight: 600; }
 .figure-card strong { display: block; font-size: 26px; font-weight: 750; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.25; }
-.figure-card.income strong { color: var(--income); }
-.figure-card.expense strong { color: var(--expense); }
-.figure-card.expense .icon-tile { background: var(--expense-soft); color: var(--expense); }
+.figure-card.income strong { color: var(--chart-income); }
+.figure-card.expense strong { color: var(--chart-expense); }
+.figure-card.expense .icon-tile { background: var(--chart-expense-soft); color: var(--chart-expense); }
 .range-bar { position: relative; height: 6px; margin: 14px 0 8px; border-radius: 3px; background: var(--surface-3); }
 .range-bar .span { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--brand) 35%, transparent); }
-.income .range-bar .span { background: color-mix(in srgb, var(--income) 40%, transparent); }
-.expense .range-bar .span { background: color-mix(in srgb, var(--expense) 38%, transparent); }
+.income .range-bar .span { background: color-mix(in srgb, var(--chart-income) 40%, transparent); }
+.expense .range-bar .span { background: color-mix(in srgb, var(--chart-expense) 38%, transparent); }
 .range-bar .mark { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--surface); border: 3px solid var(--brand); }
-.income .range-bar .mark { border-color: var(--income); }
-.expense .range-bar .mark { border-color: var(--expense); }
+.income .range-bar .mark { border-color: var(--chart-income); }
+.expense .range-bar .mark { border-color: var(--chart-expense); }
 .figure-card .range { margin: 0 0 2px; font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
 .figure-card small { font-size: var(--fs-sm); color: var(--ink-3); }
 .overview-empty { display: flex; gap: 16px; align-items: start; padding: 24px; }
 .overview-empty p { margin: 4px 0 0; color: var(--ink-2); }
-.group-list.daily-groups .share > span { background: var(--expense); }
+.group-list.daily-groups .share > span { background: var(--chart-expense); }
 .group-list.daily-groups b { display: inline-flex; align-items: baseline; white-space: nowrap; }
 .group-list.daily-groups b small { display: inline; margin: 0 0 0 6px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; }
 /* Breakdowns of the period: two by two on laptops, one column on phones and in the side column of large screens. */
@@ -395,9 +401,9 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .group-list li > div { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
 .group-list b { font-weight: 650; }
 .share { display: block; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
-.share > span { display: block; height: 100%; border-radius: inherit; background: var(--oneoff); }
-.group-list.income .share > span { background: var(--onetime); }
-.figure.income { color: var(--income); }
+.share > span { display: block; height: 100%; border-radius: inherit; background: var(--chart-oneoff); }
+.group-list.income .share > span { background: var(--chart-onetime); }
+.figure.income { color: var(--chart-income); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 0; }
 .facts div { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); }
 .facts dt { color: var(--ink-2); font-size: var(--fs-sm); }
@@ -406,10 +412,10 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .side-fact { margin: 12px 0 0 !important; padding: 10px 12px; border-radius: var(--r-md); background: var(--brand-softer); color: var(--ink-2); font-size: var(--fs-md); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 14px 0 6px; padding: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .legend li::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
-.legend .income::before { background: var(--income); }
-.legend .onetime::before { background: var(--onetime); }
-.legend .daily::before { background: var(--expense); }
-.legend .oneoff::before { background: var(--oneoff); }
+.legend .income::before { background: var(--chart-income); }
+.legend .onetime::before { background: var(--chart-onetime); }
+.legend .daily::before { background: var(--chart-expense); }
+.legend .oneoff::before { background: var(--chart-oneoff); }
 .legend .avg::before { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--ink-3); vertical-align: 3px; }
 .bars-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 /* Never scale the SVG with CSS: its width/height attributes match the hover overlay. */
@@ -417,14 +423,14 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .bars text { font-size: 12px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
 .bars line.grid { stroke: #e9ede9; }
 .bars line.axis { stroke: var(--line-strong); }
-.bars rect.income { fill: var(--income); }
-.bars rect.daily { fill: var(--expense); }
-.bars rect.oneoff { fill: var(--oneoff); }
-.bars rect.onetime { fill: var(--onetime); }
+.bars rect.income { fill: var(--chart-income); }
+.bars rect.daily { fill: var(--chart-expense); }
+.bars rect.oneoff { fill: var(--chart-oneoff); }
+.bars rect.onetime { fill: var(--chart-onetime); }
 .bars rect.hit { fill: transparent; }
 .bars rect.cut { fill: var(--surface); }
-.bars .cut-label { font-size: 11px; font-weight: 650; fill: var(--expense); }
-.bars .cut-label.income { fill: var(--income); }
+.bars .cut-label { font-size: 11px; font-weight: 650; fill: var(--chart-expense); }
+.bars .cut-label.income { fill: var(--chart-income); }
 .bars .cut-label.narrow { font-size: 9.5px; letter-spacing: -.02em; }
 .bars .month.active rect.hit { fill: var(--surface-2); }
 .bars .month.active text:last-of-type { fill: var(--ink); font-weight: 650; }
@@ -443,22 +449,22 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .bar-tip dl > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .bar-tip dt { display: flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap; }
 .bar-tip dt::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--ink-3); }
-.bar-tip .income dt::before { background: var(--income); }
-.bar-tip .onetime dt::before { background: var(--onetime); }
-.bar-tip .daily dt::before { background: var(--expense); }
-.bar-tip .oneoff dt::before { background: var(--oneoff); }
+.bar-tip .income dt::before { background: var(--chart-income); }
+.bar-tip .onetime dt::before { background: var(--chart-onetime); }
+.bar-tip .daily dt::before { background: var(--chart-expense); }
+.bar-tip .oneoff dt::before { background: var(--chart-oneoff); }
 .bar-tip .total { margin-top: 3px; padding-top: 5px; border-top: 1px solid var(--line); }
 .bar-tip .total dt::before { display: none; }
-.bar-tip .total dd { color: var(--income); }
-.bar-tip .total.negative dd { color: var(--expense); }
+.bar-tip .total dd { color: var(--chart-income); }
+.bar-tip .total.negative dd { color: var(--chart-expense); }
 .bar-tip dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @keyframes tip-in { from { opacity: 0; } }
 .bars line.average { stroke-width: 1.5; stroke-dasharray: 5 4; }
-.bars line.average.income { stroke: var(--income); }
-.bars line.average.daily { stroke: var(--expense); }
+.bars line.average.income { stroke: var(--chart-income); }
+.bars line.average.daily { stroke: var(--chart-expense); }
 .bars .average-label { font-size: 11px; font-weight: 650; }
-.bars .average-label.income { fill: var(--income); }
-.bars .average-label.daily { fill: var(--expense); }
+.bars .average-label.income { fill: var(--chart-income); }
+.bars .average-label.daily { fill: var(--chart-expense); }
 .month-table { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* ---------- Tables ---------- */
