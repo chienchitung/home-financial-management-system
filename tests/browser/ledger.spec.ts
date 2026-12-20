@@ -185,13 +185,19 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   const months=Array.from({length:6},(_,i)=>({month:`2026-0${i+1}`,salary:60000,otherIncome:0,investIncome:i===1?5000:0,onetimeIncome:i===0?50000:0,
     dailySpend:30000+i*1000,oneoffSpend:i===4?250000:0,invested:10000,bought:15000,dca:12000,complete:true}));
   await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[{month:'2026-05',label:'家具家電',amount:250000}],
-    incomeOneoff:[{month:'2026-01',label:'年終／獎金',amount:50000}],cash:{month:'2026-06',amount:330000}}}));
+    incomeOneoff:[{month:'2026-01',label:'年終／獎金',amount:50000}],cash:{month:'2026-06',amount:330000},
+    dailyGroups:[{month:'2026-01',label:'餐飲',amount:120000},{month:'2026-03',label:'交通',amount:60000},{month:'2026-04',label:'餐飲',amount:15000}]}}));
   await page.goto('/');
   // Salary 360000 less daily 195000; everything 415000 in, 445000 out; 330000 over a 32500 monthly average.
   const facts=page.locator('.summary-facts');
   await expect(facts.locator('div').filter({hasText:'薪資儲蓄率'}).locator('dd')).toHaveText('46%');
   await expect(facts.locator('div').filter({hasText:'實際儲蓄率'}).locator('dd')).toHaveText('-7%');
   await expect(facts.locator('div').filter({hasText:'緊急預備金'}).locator('dd')).toHaveText('10.2 個月');
+  // Six months: 135000 on food is 22500 a month and 69% of the 195000 classified.
+  const groups=page.getByRole('region',{name:'日常支出花在哪裡'}).locator('li');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first()).toContainText('餐飲');
+  await expect(groups.first().locator('b')).toHaveText('NT$ 22,50069%');
   const hits=page.getByRole('group',{name:'每月金額，移到或點選月份查看'}).getByRole('button');
   await expect(hits).toHaveCount(6);
   // Point at the drawn bar itself, not the hover area: the two must line up at every width.

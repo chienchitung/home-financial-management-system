@@ -30,7 +30,9 @@ export type CashOnHand = { month: string; amount: number };
 /** Income received in cash and entered by hand; already included in the months' one-time income. */
 export type CashIncome = { id: string; month: string; label: string; amount: number };
 export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[]; cash?: CashOnHand;
-  cashIncome?: CashIncome[] };
+  cashIncome?: CashIncome[];
+  /** Daily spending per kind and month, when the database classifies it. */
+  dailyGroups?: OneoffItem[] };
 
 export type Range = { average: number; min: number; max: number };
 export type CashflowSummary = {
@@ -52,6 +54,8 @@ export type CashflowSummary = {
   /** Bonuses, refunds and other income that does not recur every month. */
   onetimeIncome: number;
   onetimeIncomeGroups: { label: string; amount: number }[];
+  /** Daily spending of the period by kind, largest first; empty when not classified. */
+  dailyGroups: { label: string; amount: number }[];
   /** Share of salary left after daily spending: dividends and one-off items are left out. Undefined without salary. */
   salarySavingRate?: number;
   /** Share of all income (one-time included) left after all spending (one-off included). Undefined without income. */
@@ -103,6 +107,7 @@ export function summarizeCashflow(data: CashflowData, period: number | string = 
       ? { boughtTotal: sum(row => row.bought ?? 0), dcaTotal: sum(row => row.dca ?? 0) } : {}),
     onetimeIncome: sum(row => row.onetimeIncome),
     onetimeIncomeGroups: group(data.incomeOneoff ?? []),
+    dailyGroups: group(data.dailyGroups ?? []),
     ...rates(months),
   };
 }

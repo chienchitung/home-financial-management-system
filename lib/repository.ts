@@ -406,8 +406,8 @@ export async function loadCashflow(): Promise<CashflowData> {
   if (mode === 'unavailable') throw new StorageUnavailable();
   // Statements are only imported into the database; local files have none.
   if (mode === 'file') return { available: false, months: [], oneoff: [] };
-  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null; cash_income: string | null }>(
-    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances, to_regclass('cash_income')::text AS cash_income");
+  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null; cash_income: string | null; daily_groups: string | null }>(
+    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances, to_regclass('cash_income')::text AS cash_income, to_regclass('cashflow_daily_groups')::text AS daily_groups");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
   const months = await pool().query(
     `SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete,
@@ -427,8 +427,12 @@ export async function loadCashflow(): Promise<CashflowData> {
     ? await pool().query<{ id: string; month: string; label: string; amount: string }>(
       'SELECT id, month, label, amount FROM cash_income WHERE ledger_id = $1 ORDER BY month DESC, created_at DESC', [ledgerId()])
     : { rows: [] };
+  const dailyGroups = exists.rows[0].daily_groups
+    ? await pool().query('SELECT month, label, amount FROM cashflow_daily_groups ORDER BY month, label')
+    : { rows: [] };
   return {
     available: true,
+    dailyGroups: dailyGroups.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
     cashIncome: cashIncome.rows.map(row => ({ id: row.id, month: row.month, label: row.label, amount: Number(row.amount) })),
     ...(cash.rows[0] ? { cash: { month: cash.rows[0].month, amount: Number(cash.rows[0].amount) } } : {}),
     months: months.rows.map(row => ({ month: row.month, salary: Number(row.salary), otherIncome: Number(row.other_income),

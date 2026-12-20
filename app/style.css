@@ -385,6 +385,10 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .figure-card small { font-size: var(--fs-sm); color: var(--ink-3); }
 .overview-empty { display: flex; gap: 16px; align-items: start; padding: 24px; }
 .overview-empty p { margin: 4px 0 0; color: var(--ink-2); }
+.group-list.daily-groups { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 28px; }
+.group-list.daily-groups .share > span { background: var(--expense); }
+.group-list.daily-groups b { display: inline-flex; align-items: baseline; white-space: nowrap; }
+.group-list.daily-groups b small { display: inline; margin: 0 0 0 6px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; }
 .overview-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .figure { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
@@ -704,7 +708,7 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
     display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30%, 520px); column-gap: 20px; align-items: start;
   }
   .overview-layout > *, .assets-layout > * { grid-column: 1; }
-  .overview-layout > .overview-split { grid-column: 2; grid-row: 1 / span 4; grid-template-columns: 1fr; gap: 0; }
+  .overview-layout > .overview-split { grid-column: 2; grid-row: 1 / span 5; grid-template-columns: 1fr; gap: 0; }
   .assets-layout > .asset-list-panel { grid-column: 2; grid-row: 1 / span 3; }
   .bills-layout { grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; }
 }

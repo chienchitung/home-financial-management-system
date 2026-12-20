@@ -68,6 +68,15 @@ export function CashflowOverview() {
       <MonthlyBars months={summary.months} income={summary.income.average} daily={summary.daily.average}/>
       <details className="month-table"><summary>查看每月數字</summary><MonthTable months={summary.months}/></details>
     </section>
+    {summary.dailyGroups.length > 0 && <section className="panel" aria-labelledby="daily-groups-title">
+      <div className="section-title"><h2 id="daily-groups-title">日常支出花在哪裡</h2><strong className="figure">每月 {money(summary.daily.average)}</strong></div>
+      <small>每類的每月平均與占比；「現金與儲值」是提款與電子錢包儲值，看不到最後花在哪裡。</small>
+      <ul className="group-list daily-groups">{summary.dailyGroups.map(group => {
+        const total = summary.dailyGroups.reduce((sum, entry) => sum + entry.amount, 0);
+        return <li key={group.label}><div><span>{group.label}</span><b>{money(Math.round(group.amount / count))}<small>{percent(group.amount / total)}</small></b></div>
+          <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / total) }}/></span></li>;
+      })}</ul>
+    </section>}
     <div className="overview-split">
       <section className="panel" aria-labelledby="onetime-income-title">
         <div className="section-title"><h2 id="onetime-income-title">一次性收入</h2><strong className="figure income">{money(summary.onetimeIncome)}</strong></div>

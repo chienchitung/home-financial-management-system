@@ -73,3 +73,10 @@ test('emergency fund counts months of average daily spending the bank cash cover
   assert.equal(emergencyMonths(undefined,30000),undefined);
   assert.equal(emergencyMonths({month:'2026-03',amount:180000},0),undefined);
 });
+
+test('daily spending groups add up within the period only',()=>{
+  const data={available:true,months:[row('2026-01'),row('2026-02')],oneoff:[],
+    dailyGroups:[{month:'2025-12',label:'餐飲',amount:9999},{month:'2026-01',label:'餐飲',amount:10000},{month:'2026-02',label:'餐飲',amount:8000},{month:'2026-02',label:'交通',amount:30000}]};
+  assert.deepEqual(summarizeCashflow(data).dailyGroups,[{label:'交通',amount:30000},{label:'餐飲',amount:18000}]);
+  assert.deepEqual(summarizeCashflow({available:true,months:[row('2026-01')],oneoff:[]}).dailyGroups,[]);
+});
