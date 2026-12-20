@@ -164,3 +164,9 @@ test('the same bill saved twice is caught; another month, amount or a removed co
   const bill=read().bills.find(item=>!item.voidedOn&&item.amount===230);
   assert.throws(()=>mutate({action:'edit_bill',id:bill.id,title:'臺北自來水',month:'2026-10',due:'2026-10-25',amount:220,source:'paper'}),/重複/);
 });
+test('only a removed bill can be deleted for good, and its photo goes with it',()=>{write();imported();const draft=read().drafts[0];confirmDraft(draft);
+const {orphanedAttachment}=require(path.join(temporary,'compiled/store.js'));
+assert.throws(()=>mutate({action:'delete_bill',id:draft.id}),/只有已移除/);
+mutate({action:'void_bill',id:draft.id});const before=read();before.bills[0].attachmentId='00000000-0000-0000-0000-000000000001';write(before);
+const after=mutate({action:'delete_bill',id:draft.id});assert.equal(after.bills.length,0);
+assert.equal(orphanedAttachment(before,{action:'delete_bill',id:draft.id},after),'00000000-0000-0000-0000-000000000001');});

@@ -79,11 +79,11 @@ const fileAttachmentExists = (id: string) => existsSync(join(directory, 'attachm
 
 /**
  * The photo a deleted draft leaves behind, if nothing else still uses it.
- * Saved and removed bills keep their photos; only a draft deleted outright drops its own.
+ * Saved and removed bills keep their photos; a draft or removed bill deleted outright drops its own.
  */
 export function orphanedAttachment(before: Snapshot, input: Record<string, unknown>, after: Snapshot) {
-  if (input.action !== 'delete_draft') return undefined;
-  const id = before.drafts.find(item => item.id === input.id)?.attachmentId;
+  const id = input.action === 'delete_draft' ? before.drafts.find(item => item.id === input.id)?.attachmentId
+    : input.action === 'delete_bill' ? before.bills.find(item => item.id === input.id)?.attachmentId : undefined;
   return id && !JSON.stringify(after).includes(id) ? id : undefined;
 }
 
@@ -185,6 +185,13 @@ export function apply(data: Snapshot, input: Record<string, unknown>, options: A
         delete bill.voidedOn;
       }
       reopen(data, bill.month); break;
+    }
+    case 'delete_bill': {
+      // Only a removed bill can be deleted for good: a bill still counted must be removed first.
+      const bill = data.bills.find(item => item.id === input.id);
+      requireValue(bill?.voidedOn, '只有已移除的帳單可以永久刪除。');
+      data.bills = data.bills.filter(item => item.id !== bill.id);
+      break;
     }
     case 'pay':
     case 'unpay': {

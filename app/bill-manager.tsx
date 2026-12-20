@@ -85,7 +85,10 @@ export function BillList({ bills, busy, send, edit, showMonth }: { bills: Bill[]
     <span className={'badge '+status.tone}>{status.label}</span>
     <strong>{money(bill.amount)}</strong>
     <div className="record-actions">
-      {bill.voidedOn ? <button disabled={busy} onClick={()=>send('restore_bill',{id:bill.id},'已恢復帳單，請重新確認本月是否收齊。')}>恢復帳單</button>
+      {bill.voidedOn ? <><button disabled={busy} onClick={()=>send('restore_bill',{id:bill.id},'已恢復帳單，請重新確認本月是否收齊。')}>恢復帳單</button>
+        <button type="button" className="text-button danger-text" aria-label={`永久刪除 ${bill.title}`} disabled={busy} onClick={()=>{
+          if (window.confirm(`永久刪除「${bill.title}」？連同照片一起刪除，無法恢復。`)) void send('delete_bill',{id:bill.id},'已永久刪除帳單。');
+        }}>永久刪除</button></>
         : bill.paidOn ? <button className="text-button" disabled={busy} onClick={()=>send('unpay',{id:bill.id},'已撤銷繳款紀錄，支出金額不變。')}>撤銷已繳</button>
         : !bill.coveredByCard && bill.amount>0 && payId!==bill.id && <button disabled={busy} onClick={()=>guard(()=>setPayId(bill.id))}>記為已繳</button>}
       {!bill.voidedOn && <button type="button" className="text-button danger-text" aria-label={`移除 ${bill.title}`} disabled={busy} onClick={()=>{
