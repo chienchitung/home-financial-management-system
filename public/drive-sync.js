@@ -8,7 +8,7 @@
  *               放最上層即可：底下的年份資料夾（2026、2027…）都會自動檢查，不用每年改。
  *
  * 第一次：上方選 setup 再按「執行」，依畫面允許權限。之後每天早上 7 點左右自動檢查；
- * 想立刻更新，選 syncStatements 按「執行」。子資料夾也會一併檢查（名稱含「證券」的資料夾略過，
+ * 想立刻更新，選 syncStatements 按「執行」。子資料夾也會一併檢查（名稱含「證券」或「保險」的資料夾略過，
  * 證券對帳單目前不能自動匯入），已送過的檔案不會重複上傳。
  */
 function syncStatements() {
@@ -59,7 +59,7 @@ function collectPdfs_(folder, out) {
   var folders = folder.getFolders();
   while (folders.hasNext()) {
     var child = folders.next();
-    if (child.getName().indexOf('證券') < 0) collectPdfs_(child, out);
+    if (!/(證券|保險)/.test(child.getName())) collectPdfs_(child, out);
   }
 }
 

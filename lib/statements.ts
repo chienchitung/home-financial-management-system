@@ -74,6 +74,11 @@ const text = (value: unknown, max = 200) => typeof value === 'string' ? value.tr
 const currency = (value: unknown) => typeof value === 'string' && /^[A-Z]{3}$/.test(value.trim().toUpperCase()) ? value.trim().toUpperCase() : 'TWD';
 const TYPES: StatementType[] = ['account', 'credit_card', 'debit_card', 'securities', 'other'];
 
+/** Insurance receipts, policies and cards kept beside the statements: not statements, so Drive sync leaves them alone. */
+export function notStatement(name: string) {
+  return /(保險|產險|壽險|保單|強制險|任意險)/.test(name);
+}
+
 /** Bank, type and month from a file name such as 「台新銀行_2026年10月_信用卡電子帳單.pdf」, when it follows that pattern. */
 export function hintFromName(name: string): { bank?: string; statementType?: StatementType; statementMonth?: string } {
   const month = name.match(/(20\d{2})年(\d{1,2})月/);

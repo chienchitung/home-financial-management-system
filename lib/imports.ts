@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { GeminiError, readStatementPdf } from './gemini';
 import { database, geminiConfig, ledgerId, readSettings, runAction, storageMode, StorageUnavailable, writeSettings } from './repository';
-import { cardBill, checkStatement, hintFromName, normalizeStatement, STATEMENT_PROMPT, STATEMENT_SCHEMA, StatementError, toTransactionRows, type Statement, type StatementCheck } from './statements';
+import { cardBill, checkStatement, hintFromName, normalizeStatement, notStatement, STATEMENT_PROMPT, STATEMENT_SCHEMA, StatementError, toTransactionRows, type Statement, type StatementCheck } from './statements';
 import { LedgerError } from './store';
 
 /**
@@ -54,7 +54,7 @@ async function existingTables() {
 /** Of the files the script sees in Drive, the ones the ledger does not have yet (by Drive id, or by name for earlier imports). */
 export async function filesToUpload(files: { id: string; name: string }[]) {
   requireDatabase();
-  const clean = files.filter(file => typeof file?.id === 'string' && typeof file?.name === 'string').slice(0, 2000);
+  const clean = files.filter(file => typeof file?.id === 'string' && typeof file?.name === 'string' && !notStatement(file.name)).slice(0, 2000);
   if (!clean.length) return [];
   const db = await database();
   const extra = (await existingTables()).map(table => `UNION SELECT source_file FROM ${table}`).join(' ');

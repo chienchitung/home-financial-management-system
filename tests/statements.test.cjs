@@ -17,6 +17,12 @@ test('file names give the bank, type and month',()=>{
   assert.deepEqual(s.hintFromName('scan.pdf'),{});
 });
 
+test('insurance papers are not statements',()=>{
+  assert.equal(s.notStatement('甲產險_2026年10月_ABC-123_強制險收據.pdf'),true);
+  assert.equal(s.notStatement('乙保險_2026年4月_保單.pdf'),true);
+  assert.equal(s.notStatement('甲銀行_2026年3月_信用卡電子帳單.pdf'),false);
+});
+
 test('readings are normalized and malformed rows dropped',()=>{
   const statement=s.normalizeStatement({bank:'ignored',statementType:'account',statementMonth:'2026-02',accounts:[{account:'123-***-45',currency:'twd',openingBalance:'1,000',closingBalance:700}],
     transactions:[{account:'123-***-45',txnDate:'2026-02-03',description:' 轉帳 ',amount:-300,balance:700,memo:null,cardPayment:null},{txnDate:'2026-02-30',description:'bad date',amount:1},{txnDate:'2026-02-04',description:'',amount:1}]},'甲銀行_2026年2月_綜合對帳單.pdf');
