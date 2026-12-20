@@ -406,8 +406,8 @@ export async function loadCashflow(): Promise<CashflowData> {
   if (mode === 'unavailable') throw new StorageUnavailable();
   // Statements are only imported into the database; local files have none.
   if (mode === 'file') return { available: false, months: [], oneoff: [] };
-  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null }>(
-    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income");
+  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null }>(
+    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
   const months = await pool().query(
     `SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete,
@@ -418,8 +418,14 @@ export async function loadCashflow(): Promise<CashflowData> {
   const income = exists.rows[0].income
     ? await pool().query('SELECT month, label, amount FROM cashflow_income_oneoff ORDER BY month, label')
     : { rows: [] };
+  // Bank balances at the latest month end that has any, for the emergency-fund figure.
+  const cash = exists.rows[0].balances
+    ? await pool().query<{ month: string; amount: string }>(
+      "SELECT month, sum(amount_twd)::text AS amount FROM asset_balances WHERE kind = 'bank' AND month = (SELECT max(month) FROM asset_balances WHERE kind = 'bank') GROUP BY month")
+    : { rows: [] };
   return {
     available: true,
+    ...(cash.rows[0] ? { cash: { month: cash.rows[0].month, amount: Number(cash.rows[0].amount) } } : {}),
     months: months.rows.map(row => ({ month: row.month, salary: Number(row.salary), otherIncome: Number(row.other_income),
       investIncome: Number(row.invest_income), onetimeIncome: Number(row.onetime_income), dailySpend: Number(row.daily_spend),
       oneoffSpend: Number(row.oneoff_spend), invested: Number(row.invested), complete: row.complete === true,

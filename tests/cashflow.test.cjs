@@ -6,7 +6,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'cashflow-unit-'));
 execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/cashflow.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
-const {summarizeCashflow,cashflowYears}=require(path.join(temporary,'cashflow.js'));
+const {summarizeCashflow,cashflowYears,emergencyMonths}=require(path.join(temporary,'cashflow.js'));
 test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
 const row=(month,fields={})=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:30000,oneoffSpend:0,invested:0,complete:true,...fields});
 
@@ -56,4 +56,20 @@ test('a year summarizes that calendar year only',()=>{
   assert.equal(summary.daily.average,15000);
   assert.deepEqual(summary.oneoffGroups,[{label:'旅遊',amount:8000}]);
   assert.equal(summarizeCashflow(data,'2024'),undefined);
+});
+
+test('salary rate leaves out dividends and one-off items; actual rate counts everything and can go negative',()=>{
+  const data={available:true,months:[row('2026-01',{investIncome:10000,onetimeIncome:20000,oneoffSpend:40000}),row('2026-02',{oneoffSpend:150000})],oneoff:[]};
+  const summary=summarizeCashflow(data);
+  assert.equal(summary.salarySavingRate,0.5);
+  // Income 60000*2 + 10000 + 20000 = 150000; spending 30000*2 + 190000 = 250000.
+  assert.equal(summary.actualSavingRate,-100000/150000);
+  const none=summarizeCashflow({available:true,months:[row('2026-01',{salary:0})],oneoff:[]});
+  assert.equal(none.salarySavingRate,undefined);assert.equal(none.actualSavingRate,undefined);
+});
+
+test('emergency fund counts months of average daily spending the bank cash covers',()=>{
+  assert.equal(emergencyMonths({month:'2026-03',amount:180000},30000),6);
+  assert.equal(emergencyMonths(undefined,30000),undefined);
+  assert.equal(emergencyMonths({month:'2026-03',amount:180000},0),undefined);
 });

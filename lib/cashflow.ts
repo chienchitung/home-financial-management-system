@@ -25,7 +25,9 @@ export type CashflowMonth = {
   complete: boolean;
 };
 export type OneoffItem = { month: string; label: string; amount: number };
-export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[] };
+/** Bank balances (every currency in NT$) at the latest month end that has any; absent when none are known. */
+export type CashOnHand = { month: string; amount: number };
+export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[]; cash?: CashOnHand };
 
 export type Range = { average: number; min: number; max: number };
 export type CashflowSummary = {
@@ -47,6 +49,10 @@ export type CashflowSummary = {
   /** Bonuses, refunds and other income that does not recur every month. */
   onetimeIncome: number;
   onetimeIncomeGroups: { label: string; amount: number }[];
+  /** Share of salary left after daily spending: dividends and one-off items are left out. Undefined without salary. */
+  salarySavingRate?: number;
+  /** Share of all income (one-time included) left after all spending (one-off included). Undefined without income. */
+  actualSavingRate?: number;
 };
 
 export const monthIncome = (row: CashflowMonth) => row.salary + row.otherIncome + row.investIncome;
@@ -94,5 +100,21 @@ export function summarizeCashflow(data: CashflowData, period: number | string = 
       ? { boughtTotal: sum(row => row.bought ?? 0), dcaTotal: sum(row => row.dca ?? 0) } : {}),
     onetimeIncome: sum(row => row.onetimeIncome),
     onetimeIncomeGroups: group(data.incomeOneoff ?? []),
+    ...rates(months),
   };
+}
+
+function rates(months: CashflowMonth[]) {
+  const total = (pick: (row: CashflowMonth) => number) => months.reduce((sum, row) => sum + pick(row), 0);
+  const salary = total(row => row.salary);
+  const income = total(row => monthIncome(row) + row.onetimeIncome);
+  return {
+    ...(salary > 0 ? { salarySavingRate: (salary - total(row => row.dailySpend)) / salary } : {}),
+    ...(income > 0 ? { actualSavingRate: (income - total(row => row.dailySpend + row.oneoffSpend)) / income } : {}),
+  };
+}
+
+/** How many months of average daily spending the bank balances would cover. */
+export function emergencyMonths(cash: CashOnHand | undefined, dailyAverage: number) {
+  return cash && dailyAverage > 0 ? cash.amount / dailyAverage : undefined;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cashflowYears, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type Range } from '../lib/cashflow';
+import { cashflowYears, emergencyMonths, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type Range } from '../lib/cashflow';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
 
@@ -32,7 +32,8 @@ export function CashflowOverview() {
   if (!summary) return <Empty title="資料還不完整" text="目前還沒有任何一個月份的所有對帳單都已匯入。"/>;
   const count = summary.months.length;
   const incomplete = data.months.filter(row => !row.complete && (year ? row.month.startsWith(`${year}-`) : row.month > summary.through));
-  const savingRate = summary.income.average > 0 ? summary.surplus.average / summary.income.average : 0;
+  // The emergency fund is measured against recent spending whichever period is shown.
+  const cover = emergencyMonths(data.cash, summarizeCashflow(data)?.daily.average ?? 0);
   // One scale for all three ranges, so their positions can be compared at a glance.
   const scale = { min: Math.min(0, summary.surplus.min), max: Math.max(summary.income.max, summary.daily.max, summary.surplus.max) };
 
@@ -46,7 +47,6 @@ export function CashflowOverview() {
         <div><h2>平均每月</h2>
           <small>依 {periodLabel(summary.from, summary.through)}，共 {count} 個月的對帳單計算
             {incomplete.length > 0 && <>；{incomplete.map(row => monthLabel(row.month)).join('、')}還沒齊，暫不計入</>}。</small></div>
-        {savingRate > 0 && <span className="saving-rate"><b>{percent(savingRate)}</b>儲蓄率</span>}
       </div>
       <div className="summary-grid">
         <Figure tone="income" icon="income" title="經常性收入" range={summary.income} scale={scale}
@@ -54,6 +54,14 @@ export function CashflowOverview() {
         <Figure tone="expense" icon="expense" title="日常支出" range={summary.daily} scale={scale} note="不含大額一次性支出與投資"/>
         <Figure tone="surplus" icon="balance" title="結餘" range={summary.surplus} scale={scale} note="經常性收入扣掉日常支出"/>
       </div>
+      <dl className="summary-facts">
+        {summary.salarySavingRate !== undefined && <div><dt>薪資儲蓄率</dt><dd className={summary.salarySavingRate < 0 ? 'negative' : ''}>{percent(summary.salarySavingRate)}</dd>
+          <small>薪資扣掉日常支出，不含股息與一次性收支</small></div>}
+        {summary.actualSavingRate !== undefined && <div><dt>實際儲蓄率</dt><dd className={summary.actualSavingRate < 0 ? 'negative' : ''}>{percent(summary.actualSavingRate)}</dd>
+          <small>所有收入扣掉所有支出，含年終、獎金與大額支出</small></div>}
+        {cover !== undefined && data.cash && <div><dt>緊急預備金</dt><dd className={cover < 6 ? 'negative' : ''}>{cover.toFixed(1)} 個月</dd>
+          <small>{monthLabel(data.cash.month)}底存款 {money(data.cash.amount)} ÷ 近 12 個月平均日常支出</small></div>}
+      </dl>
     </section>
     <section className="panel" aria-labelledby="monthly-chart-title">
       <div className="section-title wrap"><div><h2 id="monthly-chart-title">每月收入與支出</h2>
