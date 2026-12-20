@@ -379,3 +379,20 @@ test('a saved bill can be removed straight from its row', async ({ page, request
   await expect(page.locator('#month-checklist .record',{hasText:'測試水費'})).toHaveCount(0);
   await expect(page.locator('details.removed summary')).toContainText('已移除清單（1）');
 });
+
+test('overview switches between the last 12 months and a calendar year', async ({ page }) => {
+  // Fictional statement figures; the real ones live only in the database.
+  const months=['2025-11','2025-12','2026-01','2026-02'].map((month,i)=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,
+    dailySpend:20000+i*10000,oneoffSpend:0,invested:0,complete:true}));
+  await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[]}}));
+  await page.goto('/');
+  const hits=page.getByRole('group',{name:'每月金額，移到或點選月份查看'}).getByRole('button');
+  await expect(hits).toHaveCount(4);
+  const period=page.getByRole('group',{name:'計算期間'});
+  await period.getByRole('button',{name:'2025 年'}).click();
+  await expect(period.getByRole('button',{name:'2025 年'})).toHaveAttribute('aria-pressed','true');
+  await expect(hits).toHaveCount(2);
+  await expect(page.getByText('依 2025 年 11 月–12 月，共 2 個月的對帳單計算')).toBeVisible();
+  await period.getByRole('button',{name:'近 12 個月'}).click();
+  await expect(hits).toHaveCount(4);
+});

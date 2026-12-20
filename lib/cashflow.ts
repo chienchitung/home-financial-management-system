@@ -56,9 +56,18 @@ function range(values: number[]): Range {
   return { average: Math.round(total / values.length), min: Math.min(...values), max: Math.max(...values) };
 }
 
-/** Averages over the most recent complete months (up to `limit`); undefined when none is complete. */
-export function summarizeCashflow(data: CashflowData, limit = 12): CashflowSummary | undefined {
-  const months = data.months.filter(row => row.complete).sort((a, b) => a.month.localeCompare(b.month)).slice(-limit);
+/** Calendar years that have at least one complete month, newest first. */
+export function cashflowYears(data: CashflowData): string[] {
+  return [...new Set(data.months.filter(row => row.complete).map(row => row.month.slice(0, 4)))].sort().reverse();
+}
+
+/**
+ * Averages over complete months: the most recent ones (up to `period` months), or every complete month
+ * of one calendar year when `period` is a year such as '2025'. Undefined when no month qualifies.
+ */
+export function summarizeCashflow(data: CashflowData, period: number | string = 12): CashflowSummary | undefined {
+  const complete = data.months.filter(row => row.complete).sort((a, b) => a.month.localeCompare(b.month));
+  const months = typeof period === 'string' ? complete.filter(row => row.month.startsWith(`${period}-`)) : complete.slice(-period);
   if (!months.length) return undefined;
   const from = months[0].month;
   const through = months[months.length - 1].month;

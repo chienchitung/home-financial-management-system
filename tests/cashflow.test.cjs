@@ -6,7 +6,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'cashflow-unit-'));
 execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/cashflow.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
-const {summarizeCashflow}=require(path.join(temporary,'cashflow.js'));
+const {summarizeCashflow,cashflowYears}=require(path.join(temporary,'cashflow.js'));
 test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
 const row=(month,fields={})=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:30000,oneoffSpend:0,invested:0,complete:true,...fields});
 
@@ -45,4 +45,15 @@ test('purchases and regular saving are totalled only when every month has them',
   assert.deepEqual([summary.investedTotal,summary.boughtTotal,summary.dcaTotal],[-20000,90000,70000]);
   const older=summarizeCashflow({available:true,months:[row('2026-01',{invested:1000})],oneoff:[]});
   assert.equal(older.boughtTotal,undefined);assert.equal(older.dcaTotal,undefined);
+});
+
+test('a year summarizes that calendar year only',()=>{
+  const data={available:true,months:[row('2025-11',{dailySpend:10000}),row('2025-12',{dailySpend:20000}),row('2026-01'),row('2026-02',{complete:false})],
+    oneoff:[{month:'2025-12',label:'旅遊',amount:8000},{month:'2026-01',label:'家具家電',amount:5000}]};
+  assert.deepEqual(cashflowYears(data),['2026','2025']);
+  const summary=summarizeCashflow(data,'2025');
+  assert.equal(summary.from,'2025-11');assert.equal(summary.through,'2025-12');
+  assert.equal(summary.daily.average,15000);
+  assert.deepEqual(summary.oneoffGroups,[{label:'旅遊',amount:8000}]);
+  assert.equal(summarizeCashflow(data,'2024'),undefined);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type Range } from '../lib/cashflow';
+import { cashflowYears, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type Range } from '../lib/cashflow';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
 
@@ -13,6 +13,8 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 export function CashflowOverview() {
   const [data, setData] = useState<CashflowData>();
   const [failed, setFailed] = useState('');
+  /** A calendar year such as '2025', or undefined for the most recent 12 months. */
+  const [year, setYear] = useState<string>();
   useEffect(() => {
     fetch('/api/cashflow').then(async response => {
       if (response.status === 401) { window.location.href = '/login'; return; }
@@ -25,15 +27,20 @@ export function CashflowOverview() {
   if (failed) return <section className="panel" role="alert"><p>{failed}</p></section>;
   if (!data) return <p className="loading" role="status">載入收支資料中…</p>;
   if (!data.available) return <Empty title="還沒有對帳單資料" text="匯入銀行與信用卡對帳單後，這裡會顯示平均每月收入、支出與結餘。"/>;
-  const summary = summarizeCashflow(data);
+  const years = cashflowYears(data);
+  const summary = summarizeCashflow(data, year ?? 12);
   if (!summary) return <Empty title="資料還不完整" text="目前還沒有任何一個月份的所有對帳單都已匯入。"/>;
   const count = summary.months.length;
-  const incomplete = data.months.filter(row => !row.complete && row.month > summary.through);
+  const incomplete = data.months.filter(row => !row.complete && (year ? row.month.startsWith(`${year}-`) : row.month > summary.through));
   const savingRate = summary.income.average > 0 ? summary.surplus.average / summary.income.average : 0;
   // One scale for all three ranges, so their positions can be compared at a glance.
   const scale = { min: Math.min(0, summary.surplus.min), max: Math.max(summary.income.max, summary.daily.max, summary.surplus.max) };
 
   return <>
+    {years.length > 1 && <div className="period-switch" role="group" aria-label="計算期間">
+      <button type="button" aria-pressed={!year} onClick={() => setYear(undefined)}>近 12 個月</button>
+      {years.map(option => <button key={option} type="button" aria-pressed={year === option} onClick={() => setYear(option)}>{option} 年</button>)}
+    </div>}
     <section className="panel summary" aria-label="平均每月收支">
       <div className="summary-head">
         <div><h2>平均每月</h2>

@@ -342,6 +342,10 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 
 /* ---------- Overview ---------- */
 .summary { padding: 22px 24px 24px; }
+.period-switch { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.period-switch button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.period-switch button:hover { border-color: var(--ink-3); }
+.period-switch button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand); color: #fff; }
 .summary-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
 .saving-rate { display: grid; justify-items: end; flex: none; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; }
 .saving-rate b { color: var(--brand); font-size: var(--fs-xl); line-height: 1.2; font-variant-numeric: tabular-nums; }
