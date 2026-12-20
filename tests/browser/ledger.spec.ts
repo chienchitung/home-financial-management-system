@@ -204,8 +204,19 @@ test('overview chart shows a month\'s amounts on hover or tap', async ({ page },
   await expect(tip).toContainText('2026 年 5 月');
   await expect(tip).toContainText('NT$ 60,000');await expect(tip).toContainText('NT$ 34,000');
   await expect(tip).toContainText('NT$ 250,000');await expect(tip).toContainText('NT$ -224,000');
-  const [box,chart]=await Promise.all([tip.boundingBox(),page.locator('.bars-scroll').boundingBox()]);
-  expect(box!.x).toBeGreaterThanOrEqual(chart!.x);expect(box!.x+box!.width).toBeLessThanOrEqual(chart!.x+chart!.width+1);
+  // Every month's card stays inside the chart, including middle months on a narrow phone where neither side has room.
+  for (let index=0;index<6;index++) {
+    const hit=(await hits.nth(index).boundingBox())!;
+    if (info.project.name==='mobile') await page.touchscreen.tap(hit.x+hit.width/2,hit.y+hit.height-10);
+    else await page.mouse.move(hit.x+hit.width/2,hit.y+hit.height-10);
+    await expect(tip.locator('b')).toHaveText(`2026 年 ${index+1} 月`);
+    const [box,chart]=await Promise.all([tip.boundingBox(),page.locator('.bars-scroll').boundingBox()]);
+    expect(box!.x).toBeGreaterThanOrEqual(chart!.x);expect(box!.x+box!.width).toBeLessThanOrEqual(chart!.x+chart!.width+1);
+  }
+  // Back to May for the closing checks below.
+  if (info.project.name==='mobile') await page.touchscreen.tap(bar.x+bar.width/2,bar.y+bar.height-3);
+  else await page.mouse.move(bar.x+bar.width/2,bar.y+bar.height-3);
+  await expect(tip.locator('b')).toHaveText('2026 年 5 月');
   if (info.project.name!=='mobile') { await page.mouse.move(0,0); await expect(tip).toHaveCount(0); }
   else {
     // Phones have no hover to leave: tapping anywhere else closes the card, even where the tap moves no focus (iOS Safari).

@@ -415,7 +415,6 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-2);
   font-size: var(--fs-sm); pointer-events: none; animation: tip-in .12s ease-out;
 }
-.bar-tip.flip { transform: translateX(-100%); }
 .bar-tip b { display: block; margin-bottom: 6px; font-size: var(--fs-md); }
 .bar-tip dl { display: grid; gap: 3px; margin: 0; }
 .bar-tip dl > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; }

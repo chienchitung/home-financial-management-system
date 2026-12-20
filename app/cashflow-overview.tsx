@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type Range } from '../lib/cashflow';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
@@ -187,7 +187,7 @@ function MonthlyBars({ months, income, daily }: { months: CashflowMonth[]; incom
           onPointerLeave={event => { if (event.pointerType === 'mouse') setActive(current => current === index ? null : current); }}
           onFocus={() => setActive(index)} onBlur={() => setActive(current => current === index ? null : current)}
           onClick={() => setActive(index)}/>)}
-        {active !== null && months[active] && <Tip row={months[active]} top={top}
+        {active !== null && months[active] && <Tip row={months[active]} top={top} scroller={box}
           left={left + slot * active} right={left + slot * (active + 1)} flip={left + slot * active + slot / 2 > width / 2}/>}
       </div>
     </div>
@@ -202,9 +202,24 @@ const tipText = (row: CashflowMonth) =>
   + (row.oneoffSpend ? `，大額支出 ${money(row.oneoffSpend)}` : '') + `，結餘 ${money(monthSurplus(row))}`;
 
 /** Card beside the hovered month (on the side with more room), so it never hides that month's bars or leaves the chart. */
-function Tip({ row, top, left, right, flip }: { row: CashflowMonth; top: number; left: number; right: number; flip: boolean }) {
+/**
+ * Card beside the month: on the side with more room, and when neither side has room (middle months on a phone)
+ * shifted just enough to stay inside the visible part of the chart, so it is never cut off.
+ */
+function Tip({ row, top, left, right, flip, scroller }: {
+  row: CashflowMonth; top: number; left: number; right: number; flip: boolean; scroller: React.RefObject<HTMLDivElement | null>;
+}) {
   const surplus = monthSurplus(row);
-  return <div id="bar-tip" className={'bar-tip' + (flip ? ' flip' : '')} role="tooltip" style={flip ? { left: left - 6, top } : { left: right + 6, top }}>
+  const card = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const width = card.current?.offsetWidth ?? 0, view = scroller.current;
+    const start = (view?.scrollLeft ?? 0) + 4, end = (view ? view.scrollLeft + view.clientWidth : Infinity) - 4;
+    const beside = flip ? [left - 6 - width, right + 6] : [right + 6, left - 6 - width];
+    const fits = beside.find(value => value >= start && value + width <= end);
+    setX(fits ?? Math.max(start, Math.min(end - width, (left + right) / 2 - width / 2)));
+  }, [row, left, right, flip, scroller]);
+  return <div ref={card} id="bar-tip" className="bar-tip" role="tooltip" style={{ left: x ?? 0, top, visibility: x === null ? 'hidden' : undefined }}>
     <b>{row.month.slice(0, 4)} 年 {monthLabel(row.month)}</b>
     <dl>
       <div className="income"><dt>經常性收入</dt><dd>{money(monthIncome(row))}</dd></div>
