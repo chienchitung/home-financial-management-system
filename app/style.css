@@ -347,6 +347,17 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .period-switch button:hover { border-color: var(--ink-3); }
 .period-switch button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand); color: #fff; }
 .summary-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
+.cash-income { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cash-income > summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+.cash-income > small { display: block; margin-top: 6px; color: var(--ink-3); font-size: var(--fs-xs); }
+.cash-income-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.cash-income-list li { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.cash-income-list li span { flex: 1; min-width: 0; }
+.cash-income-list li b { font-variant-numeric: tabular-nums; }
+.cash-income-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; align-items: end; margin-top: 12px; }
+.cash-income-form label { font-size: var(--fs-sm); }
+.cash-income-form input { width: 100%; min-width: 0; }
+.cash-income-message { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .summary-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .summary-facts > div { display: grid; gap: 2px; min-width: 0; }
 .summary-facts dt { color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }

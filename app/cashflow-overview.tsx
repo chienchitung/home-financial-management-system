@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cashflowYears, emergencyMonths, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type Range } from '../lib/cashflow';
+import { cashflowYears, emergencyMonths, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type CashIncome, type Range } from '../lib/cashflow';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
 
@@ -15,14 +15,13 @@ export function CashflowOverview() {
   const [failed, setFailed] = useState('');
   /** A calendar year such as '2025', or undefined for the most recent 12 months. */
   const [year, setYear] = useState<string>();
-  useEffect(() => {
-    fetch('/api/cashflow').then(async response => {
-      if (response.status === 401) { window.location.href = '/login'; return; }
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error);
-      setData(result);
-    }).catch(cause => setFailed((cause instanceof Error && cause.message) || '讀取收支資料失敗，請稍後再試。'));
-  }, []);
+  const load = () => fetch('/api/cashflow', { cache: 'no-store' }).then(async response => {
+    if (response.status === 401) { window.location.href = '/login'; return; }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error);
+    setData(result);
+  }).catch(cause => setFailed((cause instanceof Error && cause.message) || '讀取收支資料失敗，請稍後再試。'));
+  useEffect(() => { load(); }, []);
 
   if (failed) return <section className="panel" role="alert"><p>{failed}</p></section>;
   if (!data) return <p className="loading" role="status">載入收支資料中…</p>;
@@ -77,6 +76,7 @@ export function CashflowOverview() {
           <li key={group.label}><div><span>{group.label}</span><b>{money(group.amount)}</b></div>
             <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.onetimeIncome) }}/></span></li>)}</ul>
           : <p className="empty-state">這段期間沒有一次性收入。</p>}
+        {data.cashIncome && <CashIncomeEditor items={data.cashIncome} onChanged={load}/>}
       </section>
       <section className="panel" aria-labelledby="oneoff-title">
         <div className="section-title"><h2 id="oneoff-title">大額一次性支出</h2><strong className="figure">{money(summary.oneoffTotal)}</strong></div>
@@ -98,6 +98,44 @@ export function CashflowOverview() {
       </section>
     </div>
   </>;
+}
+
+/** Income received in cash never shows on a statement, so it is entered here by hand. */
+function CashIncomeEditor({ items, onChanged }: { items: CashIncome[]; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const call = async (url: string, init: RequestInit, done: string) => {
+    setBusy(true); setMessage('');
+    try {
+      const response = await fetch(url, init);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || '儲存失敗，請稍後再試。');
+      await onChanged(); setMessage(done); return true;
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : '儲存失敗，請稍後再試。'); return false; }
+    finally { setBusy(false); }
+  };
+  return <details className="cash-income">
+    <summary>現金收入{items.length > 0 && `（${items.length} 筆）`}</summary>
+    <small>沒有進銀行的收入（例如現金領的講師費）記在這裡，會算進那個月的一次性收入。</small>
+    {items.length > 0 && <ul className="cash-income-list">{items.map(item => <li key={item.id}>
+      <span>{item.month.slice(0, 4)} 年 {monthLabel(item.month)}・{item.label}</span><b>{money(item.amount)}</b>
+      <button type="button" className="small danger-text" disabled={busy} aria-label={`刪除 ${item.month} ${item.label}`}
+        onClick={() => { if (window.confirm(`刪除「${item.label} ${money(item.amount)}」？`)) call(`/api/cash-income?id=${item.id}`, { method: 'DELETE' }, '已刪除。'); }}>刪除</button>
+    </li>)}</ul>}
+    <form className="cash-income-form" onSubmit={async event => {
+      event.preventDefault(); const form = event.currentTarget; const values = new FormData(form);
+      const saved = await call('/api/cash-income', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: values.get('month'), label: values.get('label'), amount: Number(values.get('amount')) }) }, '已記下這筆現金收入。');
+      if (saved) form.reset();
+    }}>
+      <label>月份<input name="month" type="month" required max={thisMonth} defaultValue={thisMonth}/></label>
+      <label>項目<input name="label" required maxLength={40} placeholder="例如：講師費"/></label>
+      <label>金額<input name="amount" type="number" inputMode="numeric" min="1" max="999999999" step="1" required/></label>
+      <button className="primary" disabled={busy}>新增</button>
+    </form>
+    {message && <p className="cash-income-message" role="status">{message}</p>}
+  </details>;
 }
 
 function Empty({ title, text }: { title: string; text: string }) {

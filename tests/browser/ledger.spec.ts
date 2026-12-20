@@ -401,3 +401,31 @@ test('overview switches between the last 12 months and a calendar year', async (
   await period.getByRole('button',{name:'近 12 個月'}).click();
   await expect(hits).toHaveCount(4);
 });
+
+test('cash income can be added and deleted from the overview', async ({ page }) => {
+  // Fictional figures; the cash entries are mocked so the test touches no database.
+  let items=[{id:'00000000-0000-4000-8000-000000000001',month:'2026-02',label:'稿費',amount:3000}];
+  const months=[row('2026-01'),row('2026-02')];
+  function row(month:string){return {month,salary:50000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:20000,oneoffSpend:0,invested:0,complete:true};}
+  await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[],cashIncome:items}}));
+  const posted:unknown[]=[];
+  await page.route('**/api/cash-income**',async route=>{
+    if (route.request().method()==='POST') { const body=route.request().postDataJSON(); posted.push(body);
+      items=[{id:'00000000-0000-4000-8000-000000000002',...body},...items]; return route.fulfill({json:{id:'x'}}); }
+    items=items.filter(item=>!route.request().url().includes(item.id)); return route.fulfill({json:{ok:true}});
+  });
+  await page.goto('/');
+  const editor=page.locator('details.cash-income');
+  await editor.locator('summary').click();
+  await expect(editor.locator('summary')).toHaveText('現金收入（1 筆）');
+  await editor.getByLabel('月份').fill('2026-02');
+  await editor.getByLabel('項目').fill('講師費');
+  await editor.getByLabel('金額').fill('9000');
+  await editor.getByRole('button',{name:'新增'}).click();
+  await expect(editor.getByRole('status')).toHaveText('已記下這筆現金收入。');
+  expect(posted).toEqual([{month:'2026-02',label:'講師費',amount:9000}]);
+  await expect(editor.locator('summary')).toHaveText('現金收入（2 筆）');
+  page.once('dialog',dialog=>dialog.accept());
+  await editor.getByRole('button',{name:'刪除 2026-02 稿費'}).click();
+  await expect(editor.locator('summary')).toHaveText('現金收入（1 筆）');
+});

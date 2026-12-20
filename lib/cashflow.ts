@@ -27,7 +27,10 @@ export type CashflowMonth = {
 export type OneoffItem = { month: string; label: string; amount: number };
 /** Bank balances (every currency in NT$) at the latest month end that has any; absent when none are known. */
 export type CashOnHand = { month: string; amount: number };
-export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[]; cash?: CashOnHand };
+/** Income received in cash and entered by hand; already included in the months' one-time income. */
+export type CashIncome = { id: string; month: string; label: string; amount: number };
+export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[]; cash?: CashOnHand;
+  cashIncome?: CashIncome[] };
 
 export type Range = { average: number; min: number; max: number };
 export type CashflowSummary = {

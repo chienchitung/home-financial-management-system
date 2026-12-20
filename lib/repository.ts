@@ -406,8 +406,8 @@ export async function loadCashflow(): Promise<CashflowData> {
   if (mode === 'unavailable') throw new StorageUnavailable();
   // Statements are only imported into the database; local files have none.
   if (mode === 'file') return { available: false, months: [], oneoff: [] };
-  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null }>(
-    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances");
+  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null; cash_income: string | null }>(
+    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances, to_regclass('cash_income')::text AS cash_income");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
   const months = await pool().query(
     `SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete,
@@ -423,8 +423,13 @@ export async function loadCashflow(): Promise<CashflowData> {
     ? await pool().query<{ month: string; amount: string }>(
       "SELECT month, sum(amount_twd)::text AS amount FROM asset_balances WHERE kind = 'bank' AND month = (SELECT max(month) FROM asset_balances WHERE kind = 'bank') GROUP BY month")
     : { rows: [] };
+  const cashIncome = exists.rows[0].cash_income
+    ? await pool().query<{ id: string; month: string; label: string; amount: string }>(
+      'SELECT id, month, label, amount FROM cash_income WHERE ledger_id = $1 ORDER BY month DESC, created_at DESC', [ledgerId()])
+    : { rows: [] };
   return {
     available: true,
+    cashIncome: cashIncome.rows.map(row => ({ id: row.id, month: row.month, label: row.label, amount: Number(row.amount) })),
     ...(cash.rows[0] ? { cash: { month: cash.rows[0].month, amount: Number(cash.rows[0].amount) } } : {}),
     months: months.rows.map(row => ({ month: row.month, salary: Number(row.salary), otherIncome: Number(row.other_income),
       investIncome: Number(row.invest_income), onetimeIncome: Number(row.onetime_income), dailySpend: Number(row.daily_spend),
@@ -433,6 +438,24 @@ export async function loadCashflow(): Promise<CashflowData> {
     oneoff: oneoff.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
     incomeOneoff: income.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
   };
+}
+
+/** Records income received in cash. The cash-flow views count it as one-time income of that month. */
+export async function addCashIncome(input: { month: string; label: string; amount: number }) {
+  if (storageMode() !== 'postgres') throw new LedgerError('現金收入只能記在雲端資料庫。');
+  await ready();
+  const { rows } = await pool().query<{ id: string }>(
+    'INSERT INTO cash_income (ledger_id, month, label, amount) VALUES ($1, $2, $3, $4) RETURNING id',
+    [ledgerId(), input.month, input.label, input.amount]);
+  return rows[0].id;
+}
+
+export async function deleteCashIncome(id: string) {
+  if (storageMode() !== 'postgres') throw new LedgerError('現金收入只能記在雲端資料庫。');
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new LedgerError('找不到這筆現金收入。');
+  await ready();
+  const { rowCount } = await pool().query('DELETE FROM cash_income WHERE id = $1 AND ledger_id = $2', [id, ledgerId()]);
+  if (!rowCount) throw new LedgerError('找不到這筆現金收入。');
 }
 
 export async function loadAssets(): Promise<AssetData> {

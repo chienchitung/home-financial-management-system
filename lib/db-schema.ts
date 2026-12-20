@@ -230,6 +230,16 @@ CREATE TABLE IF NOT EXISTS bank_transactions (
   parse_note text NOT NULL DEFAULT '',
   imported_at timestamptz NOT NULL DEFAULT now()
 );
+-- Income received in cash, which no statement shows (a speaker's fee, say). Counted as one-time income.
+CREATE TABLE IF NOT EXISTS cash_income (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ledger_id text NOT NULL,
+  month text NOT NULL CHECK (month ~ '^\\d{4}-(0[1-9]|1[0-2])$'),
+  label text NOT NULL CHECK (length(label) BETWEEN 1 AND 40),
+  amount bigint NOT NULL CHECK (amount > 0 AND amount <= 999999999),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cash_income_ledger_idx ON cash_income (ledger_id, month);
 -- Statement PDFs sent from Google Drive, read by Gemini and waiting for the user to confirm.
 CREATE TABLE IF NOT EXISTS statement_imports (
   id uuid PRIMARY KEY,
