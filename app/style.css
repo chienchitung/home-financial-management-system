@@ -352,6 +352,15 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .period-switch button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
 .period-switch button:hover { border-color: var(--ink-3); }
 .period-switch button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand); color: #fff; }
+.period-switch { align-items: center; }
+.period-switch > button, .year-stepper { box-sizing: border-box; height: 36px; }
+.period-switch .year-stepper button, .year-stepper select { height: 100%; }
+.year-stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.year-stepper.active { border-color: var(--brand); background: var(--brand-softer); }
+.period-switch .year-stepper button { padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: var(--fs-md); line-height: 1; }
+.period-switch .year-stepper button:disabled { color: var(--line); cursor: default; }
+.year-stepper select { appearance: none; -webkit-appearance: none; padding: 5px 20px 5px 6px; border: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667' stroke-width='1.6'/%3E%3C/svg%3E") right 4px center no-repeat; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.year-stepper.active select { color: var(--brand); }
 .summary-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
 .cash-income { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .cash-income > summary { cursor: pointer; font-weight: 650; color: var(--ink); }

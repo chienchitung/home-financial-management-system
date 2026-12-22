@@ -39,7 +39,7 @@ export function CashflowOverview() {
   return <>
     {years.length > 1 && <div className="period-switch" role="group" aria-label="計算期間">
       <button type="button" aria-pressed={!year} onClick={() => setYear(undefined)}>近 12 個月</button>
-      {years.map(option => <button key={option} type="button" aria-pressed={year === option} onClick={() => setYear(option)}>{option} 年</button>)}
+      <YearStepper years={years} year={year} onChange={setYear}/>
     </div>}
     <section className="panel summary" aria-label="平均每月收支">
       <div className="summary-head">
@@ -302,4 +302,19 @@ function MonthTable({ months }: { months: CashflowMonth[] }) {
     <tbody>{months.map(row => <tr key={row.month}><th scope="row">{row.month}</th><td>{money(monthIncome(row))}</td><td>{row.onetimeIncome ? money(row.onetimeIncome) : '—'}</td><td>{money(row.dailySpend)}</td>
       <td>{row.oneoffSpend ? money(row.oneoffSpend) : '—'}</td><td>{money(monthSurplus(row))}</td><td>{money(row.invested)}</td></tr>)}</tbody>
   </table></div>;
+}
+
+/** One row whatever the number of years: arrows step a year, the menu jumps to any. Years run newest first. */
+function YearStepper({ years, year, onChange }: { years: string[]; year?: string; onChange: (year: string) => void }) {
+  const index = year ? years.indexOf(year) : -1;
+  const older = year ? years[index + 1] : years[0];
+  const newer = index > 0 ? years[index - 1] : undefined;
+  return <div className={year ? 'year-stepper active' : 'year-stepper'}>
+    <button type="button" aria-label="上一年" disabled={!older} onClick={() => older && onChange(older)}>‹</button>
+    <select aria-label="年份" value={year ?? ''} onChange={event => onChange(event.target.value)}>
+      {!year && <option value="" disabled hidden>選擇年份</option>}
+      {years.map(option => <option key={option} value={option}>{option} 年</option>)}
+    </select>
+    <button type="button" aria-label="下一年" disabled={!newer} onClick={() => newer && onChange(newer)}>›</button>
+  </div>;
 }

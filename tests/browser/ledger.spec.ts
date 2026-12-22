@@ -400,12 +400,21 @@ test('overview switches between the last 12 months and a calendar year', async (
   const hits=page.getByRole('group',{name:'每月金額，移到或點選月份查看'}).getByRole('button');
   await expect(hits).toHaveCount(4);
   const period=page.getByRole('group',{name:'計算期間'});
-  await period.getByRole('button',{name:'2025 年'}).click();
-  await expect(period.getByRole('button',{name:'2025 年'})).toHaveAttribute('aria-pressed','true');
+  const menu=period.getByLabel('年份'),older=period.getByRole('button',{name:'上一年'}),newer=period.getByRole('button',{name:'下一年'});
+  await expect(newer).toBeDisabled();
+  // The menu jumps to any year; the arrows step one year at a time.
+  await menu.selectOption('2025');
+  await expect(period.getByRole('button',{name:'近 12 個月'})).toHaveAttribute('aria-pressed','false');
   await expect(hits).toHaveCount(2);
   await expect(page.getByText('依 2025 年 11 月–12 月，共 2 個月的對帳單計算')).toBeVisible();
+  await expect(older).toBeDisabled();
+  await newer.click();
+  await expect(menu).toHaveValue('2026');
+  await expect(hits).toHaveCount(2);
   await period.getByRole('button',{name:'近 12 個月'}).click();
   await expect(hits).toHaveCount(4);
+  await older.click();
+  await expect(menu).toHaveValue('2026');
 });
 
 test('cash income can be added and deleted from the overview', async ({ page }) => {
