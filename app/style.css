@@ -361,6 +361,9 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .period-switch .year-stepper button:disabled { color: var(--line); cursor: default; }
 .year-stepper select { appearance: none; -webkit-appearance: none; padding: 5px 20px 5px 6px; border: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667' stroke-width='1.6'/%3E%3C/svg%3E") right 4px center no-repeat; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
 .year-stepper.active select { color: var(--brand); }
+/* The pill carries the focus ring; the select inside it would draw a square one. */
+.year-stepper select:focus { outline: none; box-shadow: none; }
+.year-stepper:has(select:focus-visible) { outline: 3px solid color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
 .summary-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
 .cash-income { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .cash-income > summary { cursor: pointer; font-weight: 650; color: var(--ink); }
