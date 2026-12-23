@@ -565,7 +565,7 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .removed[open] > summary { margin-bottom: 4px; }
 
 /* Bill editor */
-.review { border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); box-shadow: 0 0 0 3px var(--brand-softer), var(--shadow-1); }
+.review { scroll-margin-top: 20px; border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); box-shadow: 0 0 0 3px var(--brand-softer), var(--shadow-1); }
 .review h2 { outline-offset: 4px; }
 .review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; margin-top: 16px; }
 .review-grid.single { grid-template-columns: minmax(0, 560px); }

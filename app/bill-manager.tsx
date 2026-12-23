@@ -18,7 +18,13 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
   const [selectedMonth, setSelectedMonth] = useState(record.month);
   const [source, setSource] = useState(record.source);
   const [scheduleId, setScheduleId] = useState(record.scheduleId ?? '');
-  useEffect(() => { heading.current?.focus(); }, []);
+  // Safari does not scroll to a focused heading, so bring the editor up explicitly; the list may be far below it.
+  useEffect(() => {
+    const top = editor.current?.getBoundingClientRect().top ?? 0;
+    if (top < 0 || top > innerHeight * 0.4)
+      editor.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const original = record.original ?? record;
   // A photo, or values first read from an imported statement, are worth showing beside the form.
   // A card bill may have an imported statement behind it, however the bill itself was entered.
