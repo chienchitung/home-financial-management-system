@@ -8,7 +8,7 @@ export const maxDuration = 60;
 
 /**
  * Called by the Apps Script in the user's Drive with "Authorization: Bearer <sync key>".
- * JSON { files: [{ id, name }] } → { upload: [ids the ledger does not have] };
+ * JSON { files: [{ id, name }] } → { upload: [ids the ledger does not have], archive: [those only kept, not read] };
  * multipart { file, driveFileId, name } → stores the PDF and reads it in the background.
  */
 export async function POST(request: Request) {
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
     if (request.headers.get('content-type')?.includes('application/json')) {
       const body = await request.json().catch(() => ({})) as { files?: { id: string; name: string }[] };
-      return Response.json({ upload: await filesToUpload(Array.isArray(body.files) ? body.files : []) });
+      return Response.json(await filesToUpload(Array.isArray(body.files) ? body.files : []));
     }
     const form = await request.formData().catch(() => { throw new LedgerError('請上傳 PDF。'); });
     const file = form.get('file');

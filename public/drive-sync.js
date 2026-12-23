@@ -26,12 +26,18 @@ function syncStatements() {
     payload: JSON.stringify({ files: files.map(function (file) { return { id: file.getId(), name: file.getName() }; }) })
   });
   check_(ask);
-  var wanted = JSON.parse(ask.getContentText()).upload || [];
+  var answer = JSON.parse(ask.getContentText());
+  var wanted = answer.upload || [];
+  var archive = answer.archive || []; // earlier statements the ledger only keeps, without reading them
+  var started = Date.now();
 
-  var sent = 0;
+  var sent = 0, left = 0;
   files.forEach(function (file) {
     if (wanted.indexOf(file.getId()) < 0) return;
-    if (sent > 0) Utilities.sleep(8000); // pace uploads so the reading service is not rate-limited
+    // Apps Script stops a run after 6 minutes; leave the rest for the next run.
+    if (Date.now() - started > 5 * 60 * 1000) { left++; return; }
+    var kept = archive.indexOf(file.getId()) >= 0;
+    if (sent > 0 && !kept) Utilities.sleep(8000); // pace uploads so the reading service is not rate-limited
     var response = UrlFetchApp.fetch(url + '/api/sync/files', {
       method: 'post', headers: headers, muteHttpExceptions: true,
       payload: { file: file.getBlob().setName(file.getName()), driveFileId: file.getId(), name: file.getName() }
@@ -41,7 +47,8 @@ function syncStatements() {
   });
 
   check_(UrlFetchApp.fetch(url + '/api/sync/ping', { method: 'post', headers: headers, muteHttpExceptions: true }));
-  console.log('檢查了 ' + files.length + ' 個 PDF，送出 ' + sent + ' 個新檔案。到帳本「總覽」確認後就會匯入。');
+  console.log('檢查了 ' + files.length + ' 個 PDF，送出 ' + sent + ' 個檔案。到帳本「總覽」確認後就會匯入。'
+    + (left ? '還有 ' + left + ' 個沒送完，再按一次「執行」或等明天自動繼續。' : ''));
 }
 
 /** Run once: asks for permission, creates the daily trigger and does a first check. */

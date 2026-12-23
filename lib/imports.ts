@@ -51,8 +51,8 @@ async function existingTables() {
   return rows.map(row => row.name);
 }
 
-/** Old card statements whose PDF is asked for per sync, so a daily run stays inside Apps Script's time limit. */
-const ARCHIVE_PER_SYNC = 30;
+/** Old card statements whose PDF is asked for per sync; the script stops itself before Apps Script's time limit. */
+const ARCHIVE_PER_SYNC = 200;
 const IMPORTED_CARD_FILES = "SELECT source_file FROM bank_transactions WHERE statement_type = 'credit_card'";
 
 /**
@@ -62,7 +62,7 @@ const IMPORTED_CARD_FILES = "SELECT source_file FROM bank_transactions WHERE sta
 export async function filesToUpload(files: { id: string; name: string }[]) {
   requireDatabase();
   const clean = files.filter(file => typeof file?.id === 'string' && typeof file?.name === 'string' && !notStatement(file.name)).slice(0, 2000);
-  if (!clean.length) return [];
+  if (!clean.length) return { upload: [], archive: [] };
   const db = await database();
   const extra = (await existingTables()).map(table => `UNION SELECT source_file FROM ${table}`).join(' ');
   const { rows } = await db.query<{ id: string; archive: boolean }>(
@@ -75,7 +75,9 @@ export async function filesToUpload(files: { id: string; name: string }[]) {
      WHERE NOT EXISTS (SELECT 1 FROM kept WHERE kept.key = f.id OR kept.key = f.name)
        AND (NOT EXISTS (SELECT 1 FROM imported WHERE imported.name = f.name) OR EXISTS (SELECT 1 FROM cards WHERE cards.source_file = f.name))`,
     [JSON.stringify(clean.map(file => ({ id: file.id, name: file.name }))), ledgerId()]);
-  return [...rows.filter(row => !row.archive), ...rows.filter(row => row.archive).slice(0, ARCHIVE_PER_SYNC)].map(row => row.id);
+  // Archive copies are not read, so the script need not pace them; it is told which ones they are.
+  const archive = rows.filter(row => row.archive).slice(0, ARCHIVE_PER_SYNC).map(row => row.id);
+  return { upload: [...rows.filter(row => !row.archive).map(row => row.id), ...archive], archive };
 }
 
 /** Stores one PDF. Returns the import id and whether it still needs reading. */

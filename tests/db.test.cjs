@@ -41,7 +41,7 @@ test('a new database creates the schema and an empty household ledger',{skip},as
   const ledger=await repo.loadLedger();
   assert.deepEqual([ledger.bills.length,ledger.drafts.length,ledger.salary],[0,0,50000]);
   const tables=(await query(`SELECT table_name FROM information_schema.tables WHERE table_schema=$1 AND table_type='BASE TABLE' ORDER BY 1`,[schema])).map(row=>row.table_name);
-  assert.deepEqual(tables,['app_settings','attachments','bank_transactions','bills','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules','statement_imports']);
+  assert.deepEqual(tables,['app_settings','attachments','bank_transactions','bills','cash_income','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules','statement_files','statement_imports']);
   process.env.LEDGER_DEFAULT_SALARY='61000';
   try{assert.equal((await repo.loadLedger()).salary,61000);}finally{process.env.LEDGER_DEFAULT_SALARY='50000';}
 });
@@ -184,7 +184,7 @@ test('statements from Drive are read, reviewed, imported once, and settle their 
     assert.deepEqual((await imports.listImports()).items,[]);
     const rows=await query('SELECT statement_type, kind, amount::int FROM bank_transactions ORDER BY id');
     assert.deepEqual(rows.map(row=>[row.statement_type,row.kind,row.amount]),[['credit_card','card_payment',800],['credit_card','normal',-1100],['credit_card','normal',-400],['account','normal',30000],['account','card_payment',-1500]]);
-    assert.deepEqual(await imports.filesToUpload([{id:'drive-card',name:'x'},{id:'new',name:'測試銀行_2026年12月_綜合對帳單.pdf'},{id:'other',name:'other.pdf'}]),['other']);
+    assert.deepEqual(await imports.filesToUpload([{id:'drive-card',name:'x'},{id:'new',name:'測試銀行_2026年12月_綜合對帳單.pdf'},{id:'other',name:'other.pdf'}]),{upload:['other'],archive:[]});
     await assert.rejects(imports.decideImport(card.id,'import','tester'),/已處理過/);
     const bill=(await repo.loadLedger()).bills.find(item=>item.title==='測試信用卡');
     assert.deepEqual([bill.amount,bill.due,bill.autoDebit,bill.paidOn],[1500,'2026-12-10',true,'2026-12-10']);
@@ -196,5 +196,14 @@ test('statements from Drive are read, reviewed, imported once, and settle their 
     assert.equal(item.name,'測試銀行_2026年12月_對帳單.pdf');
     assert.match(item.checks[0].detail,/2 筆交易中有 2 筆.*測試_全年明細\.pdf/);
     await assert.rejects(imports.decideImport(again.id,'import','tester'),/重複計算/);
+    // A card statement imported before PDFs were kept: asked for as an archive copy, stored as imported without reading.
+    await query("INSERT INTO bank_transactions (txn_date, bank, statement_type, statement_month, account, currency, description, memo, amount, kind, source_file, source_seq) VALUES ('2025-03-02','丁銀行','credit_card','2025-03','','TWD','超市','',-300,'normal','丁銀行_2025年03月_信用卡電子帳單.pdf',1)");
+    assert.deepEqual(await imports.filesToUpload([{id:'drive-old',name:'丁銀行_2025年03月_信用卡電子帳單.pdf'},{id:'drive-new',name:'丁銀行_2025年04月_信用卡電子帳單.pdf'}]),{upload:['drive-new','drive-old'],archive:['drive-old']});
+    const old=await imports.receiveFile(pdf('old card','x.pdf'),'drive-old','丁銀行_2025年03月_信用卡電子帳單.pdf');
+    assert.equal(old.needsReading,false);
+    assert.ok(!(await imports.listImports()).items.some(entry=>entry.id===old.id));
+    const statement=await imports.cardStatement('丁信用卡','2025-03');
+    assert.deepEqual([statement.rows.length,statement.file],[1,{href:`/api/imports/${old.id}/file`,inDrive:false}]);
+    assert.deepEqual(await imports.filesToUpload([{id:'drive-old',name:'丁銀行_2025年03月_信用卡電子帳單.pdf'}]),{upload:[],archive:[]});
   }finally{fake.kill();delete process.env.GEMINI_API_BASE;}
 });
