@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from 'react';
 import { TrackedForm, useFormSafety } from './form-safety';
+import type { CardStatement } from '../lib/imports';
 import type { Bill, Draft, Ledger, Schedule, SendAction } from '../lib/model';
 import { billBreakdown, type BreakdownRow, checklist, isExpected, money, needsPayment, taipeiToday } from '../lib/summary';
 import { Icon } from './icons';
@@ -20,7 +21,8 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
   useEffect(() => { heading.current?.focus(); }, []);
   const original = record.original ?? record;
   // A photo, or values first read from an imported statement, are worth showing beside the form.
-  const hasSource = !!record.attachmentId || (!record.manual && !record.scheduleId);
+  // A card bill may have an imported statement behind it, however the bill itself was entered.
+  const hasSource = !!record.attachmentId || (!record.manual && !record.scheduleId) || (editing && record.source === 'card');
   function fields(form: FormData) { return { id: record.id, title: form.get("title"), source, month: selectedMonth,
     amount: String(form.get("amount") ?? "").trim() === "" ? null : Number(form.get("amount")), due: form.get("due"), scheduleId,
     autoDebit: form.get("autoDebit") === "on", coveredByCard: form.get("coveredByCard") === "on" }; }
@@ -33,7 +35,7 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
           {!previewFailed && <img src={'/api/attachments/'+record.attachmentId} alt="原始帳單照片" onError={() => setPreviewFailed(true)}/>}
           {previewFailed && <p>此格式無法直接預覽，可下載原檔查看。</p>}
           <a href={'/api/attachments/'+record.attachmentId} target="_blank" rel="noreferrer">開啟／下載原始照片</a>
-        </> : <p>此筆沒有留存原檔。以下為初次帶入的欄位。</p>}
+        </> : editing && record.source === 'card' ? <CardStatementSource title={record.title} month={record.month}/> : <p>此筆沒有留存原檔。以下為初次帶入的欄位。</p>}
         {!record.manual&&<p>初次帶入：{original.title} · {original.month} · {money(original.amount)} · 期限 {original.due || '未提供'}</p>}
       </div>}
       {record.source === 'bank' ? <div><p>存款對帳單只供核對，不計入帳單支出。</p>{record.rows?.map(row=><p key={row.id}>{row.date} · {row.label} · {money(row.amount)}</p>)}</div> :
@@ -63,6 +65,32 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
       </TrackedForm>}
     </div>
   </section>;
+}
+
+/** The card statement a bill came from: a link to its PDF and the lines that were imported from it. */
+function CardStatementSource({ title, month }: { title: string; month: string }) {
+  const [statement, setStatement] = useState<CardStatement | 'loading' | 'failed'>('loading');
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/card-statement?title=${encodeURIComponent(title)}&month=${month}`, { cache: 'no-store' })
+      .then(response => response.ok ? response.json() : Promise.reject(new Error()))
+      .then(result => { if (live) setStatement(result); }).catch(() => { if (live) setStatement('failed'); });
+    return () => { live = false; };
+  }, [title, month]);
+  if (statement === 'loading') return <p className="muted" role="status">讀取這期帳單明細中…</p>;
+  if (statement === 'failed') return <p>暫時讀不到這期帳單明細，請稍後再試。</p>;
+  const signed = (value: number) => (value < 0 ? '−' : '') + money(Math.abs(Math.round(value)));
+  return <div className="card-statement">
+    {statement.file ? <a href={statement.file.href} target="_blank" rel="noreferrer">{statement.file.inDrive ? '在 Google Drive 開啟 PDF' : '開啟 PDF'}</a>
+      : <p>沒有留存這期的 PDF。</p>}
+    {statement.rows.length ? <details className="import-rows"><summary>查看 {statement.rows.length} 筆明細</summary>
+      <div className="table-scroll"><table className="data-table"><thead><tr><th>消費日</th><th>摘要</th><th>金額</th></tr></thead>
+        <tbody>{statement.rows.map((row, index) => <tr key={index} className={row.cardPayment ? 'muted-row' : ''}>
+          <td>{row.txnDate.slice(5)}</td>
+          <td className="text">{row.description}{row.memo ? <small> {row.memo}</small> : null}{row.foreignCurrency ? <small> {row.foreignCurrency} {row.foreignAmount}</small> : null}{row.cardPayment ? <small> （繳卡費）</small> : null}</td>
+          <td className={row.amount < 0 ? 'out' : 'in'}>{signed(row.amount)}</td></tr>)}</tbody></table></div>
+    </details> : <p>這期沒有匯入消費明細。</p>}
+  </div>;
 }
 
 /** One status vocabulary for saved bills: 待繳 → 逾期 (past due) → 已繳; plus 免繳 (nothing due), 含於卡費 and 已移除. */

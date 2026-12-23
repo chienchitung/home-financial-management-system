@@ -466,3 +466,21 @@ test('a pending card statement\'s due date and amount can be corrected in place'
   await expect(amount).toHaveValue('1250');
   expect(sent).toEqual([{action:'edit',changes:{dueDate:'2027-01-06'}},{action:'edit',changes:{amountDue:1250}}]);
 });
+
+test('a card bill shows its statement lines and a link to the PDF', async ({ page, request }) => {
+  const month=(await (await request.get('/api/ledger')).json()).month;
+  const ledger=await (await request.post('/api/ledger',{data:{action:'manual_draft',month}})).json();
+  await request.post('/api/ledger',{data:{action:'confirm',id:ledger.drafts.at(-1).id,title:'乙信用卡',month,due:month+'-20',amount:1200,source:'card'}});
+  // Fictional statement lines.
+  let asked='';
+  await page.route('**/api/card-statement**',route=>{asked=route.request().url();return route.fulfill({json:{file:{href:'https://drive.google.com/file/d/fictional-id/view',inDrive:true},
+    rows:[{txnDate:month+'-03',description:'超市',memo:'',amount:-1500,cardPayment:false},{txnDate:month+'-05',description:'繳款',memo:'',amount:300,cardPayment:true}]}});});
+  await page.goto('/');
+  await page.getByRole('button',{name:'帳單',exact:true}).click();
+  await page.locator('#month-checklist').getByRole('button',{name:'乙信用卡',exact:true}).click();
+  const editor=page.getByRole('region',{name:'修改帳單'});
+  await expect(editor.getByRole('link',{name:'在 Google Drive 開啟 PDF'})).toHaveAttribute('href','https://drive.google.com/file/d/fictional-id/view');
+  await editor.getByText('查看 2 筆明細').click();
+  await expect(editor.getByRole('row').filter({hasText:'超市'})).toContainText('NT$ 1,500');
+  expect(decodeURIComponent(asked)).toContain(`title=乙信用卡&month=${month}`);
+});

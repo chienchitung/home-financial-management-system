@@ -281,3 +281,36 @@ export async function retryImport(id: string) {
   if (!rowCount) throw new LedgerError('這份對帳單已處理過。');
   await readImport(id);
 }
+
+// --- Card statement behind a bill ---------------------------------------------
+export type CardStatementRow = { txnDate: string; postDate?: string; description: string; memo: string; amount: number;
+  foreignCurrency?: string; foreignAmount?: number; cardPayment: boolean };
+export type CardStatement = { rows: CardStatementRow[]; file?: { href: string; inDrive: boolean } };
+
+/**
+ * The imported lines of the card statement a bill came from, matched by the bill's title (「玉山信用卡」) and month,
+ * and where its PDF can be opened: kept in the database, or in Google Drive for statements imported earlier.
+ */
+export async function cardStatement(title: string, month: string): Promise<CardStatement> {
+  if (storageMode() !== 'postgres') return { rows: [] };
+  const db = await database();
+  const { rows } = await db.query<{ txn_date: string; post_date: string | null; description: string; memo: string | null; amount: string;
+    foreign_currency: string | null; foreign_amount: string | null; kind: string; source_file: string }>(
+    `SELECT to_char(txn_date, 'YYYY-MM-DD') AS txn_date, to_char(post_date, 'YYYY-MM-DD') AS post_date, description, memo, amount,
+       foreign_currency, foreign_amount, kind, source_file
+     FROM bank_transactions
+     WHERE statement_type = 'credit_card' AND statement_month = $2
+       AND (CASE WHEN bank = '中國信託' THEN '中信' ELSE regexp_replace(bank, '(商業)?銀行$', '') END) || '信用卡' = $1
+     ORDER BY txn_date, source_seq`, [title, month]);
+  const name = rows[0]?.source_file;
+  let file: CardStatement['file'];
+  if (name) {
+    const kept = await db.query<{ id: string }>("SELECT id FROM statement_imports WHERE ledger_id = $1 AND name = $2 AND status = 'imported' ORDER BY created_at DESC LIMIT 1", [ledgerId(), name]);
+    const drive = kept.rows[0] ? undefined : await db.query<{ drive_file_id: string }>('SELECT drive_file_id FROM statement_files WHERE ledger_id = $1 AND name = $2', [ledgerId(), name]);
+    if (kept.rows[0]) file = { href: `/api/imports/${kept.rows[0].id}/file`, inDrive: false };
+    else if (drive?.rows[0] && /^[\w-]{10,200}$/.test(drive.rows[0].drive_file_id)) file = { href: `https://drive.google.com/file/d/${drive.rows[0].drive_file_id}/view`, inDrive: true };
+  }
+  return { file, rows: rows.map(row => ({ txnDate: row.txn_date, ...(row.post_date ? { postDate: row.post_date } : {}), description: row.description,
+    memo: row.memo ?? '', amount: Number(row.amount), cardPayment: row.kind === 'card_payment',
+    ...(row.foreign_currency && row.foreign_currency !== 'TWD' ? { foreignCurrency: row.foreign_currency, foreignAmount: Number(row.foreign_amount) } : {}) })) };
+}

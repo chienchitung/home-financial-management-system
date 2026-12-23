@@ -259,6 +259,13 @@ CREATE TABLE IF NOT EXISTS statement_imports (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS statement_imports_file_idx ON statement_imports (ledger_id, sha256);
 CREATE INDEX IF NOT EXISTS statement_imports_drive_idx ON statement_imports (ledger_id, drive_file_id);
+-- Where a statement imported before PDFs were kept lives in Google Drive, by file name.
+CREATE TABLE IF NOT EXISTS statement_files (
+  ledger_id text NOT NULL,
+  name text NOT NULL,
+  drive_file_id text NOT NULL,
+  PRIMARY KEY (ledger_id, name)
+);
 -- Reading views: amounts shown in NT$ for humans browsing Neon Tables.
 CREATE OR REPLACE VIEW v_bills AS
 SELECT household_id, id, title, month, amount_cents / 100 AS amount_nt,
