@@ -23,7 +23,7 @@ export const STATEMENT_PROMPT = `這是一份台灣金融機構的電子對帳�
 - bank：銀行名稱全名，例如「台新銀行」「永豐銀行」「玉山銀行」「華南銀行」「中國信託」「台北富邦銀行」。
 - statementType：account（存款／綜合對帳單）、credit_card（信用卡帳單）、debit_card（簽帳金融卡消費明細）、securities（證券）、other。
 - statementMonth：對帳單的月份 YYYY-MM（以帳單／對帳單上標示的年月為準，民國年換算為西元，例如 115 年 = 2026 年）。
-- 信用卡：amountDue 本期應繳總額（不是最低應繳；本期不用繳或溢繳填 0）、dueDate 繳款截止日、previousBalance 上期應繳總額。
+- 信用卡：amountDue 本期應繳總額（不是最低應繳；本期不用繳或溢繳填 0）、dueDate 繳款截止日 YYYY-MM-DD（帳單上沒寫「繳款截止日」字樣時，用自動扣款日或繳款聯上的日期）、previousBalance 上期應繳總額。
 - accounts：每個帳戶的帳號（照 PDF 上的遮罩寫法原樣抄寫，例如 012-34*-**567-*）、幣別、期初與期末餘額。信用卡可留空陣列。
 - transactions：每一筆交易。
   - account：帳號；信用卡填卡號末四碼（PDF 有寫才填），繳款、利息等不屬於特定卡的列填空字串。
@@ -61,10 +61,18 @@ export const STATEMENT_SCHEMA = {
 
 export class StatementError extends Error {}
 
-const isDate = (value: unknown): value is string => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value);
-  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
+/**
+ * A date as YYYY-MM-DD, or undefined. Statements print dates as 2027/01/06, 2027.01.06 or the ROC 116/01/06,
+ * and the model sometimes copies them as printed, so those are converted rather than dropped.
+ */
+export const toDate = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const match = /^(\d{3,4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(value.trim());
+  if (!match) return undefined;
+  const year = Number(match[1]) + (match[1].length === 3 ? 1911 : 0);
+  const iso = `${year}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+  const date = new Date(iso);
+  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === iso ? iso : undefined;
 };
 const num = (value: unknown) => {
   const parsed = typeof value === 'string' ? Number(value.replace(/[,\s]/g, '')) : value;
@@ -106,10 +114,11 @@ export function normalizeStatement(raw: unknown, name = ''): Statement {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
     const amount = num(row.amount); const description = text(row.description);
-    if (!isDate(row.txnDate) || amount === undefined || !description) continue;
+    const txnDate = toDate(row.txnDate); const postDate = toDate(row.postDate);
+    if (!txnDate || amount === undefined || !description) continue;
     const balance = num(row.balance); const foreignAmount = num(row.foreignAmount);
     rows.push({
-      account: text(row.account, 60), txnDate: row.txnDate, ...(isDate(row.postDate) ? { postDate: row.postDate } : {}),
+      account: text(row.account, 60), txnDate, ...(postDate ? { postDate } : {}),
       description, memo: text(row.memo), amount, ...(balance !== undefined ? { balance } : {}), currency: currency(row.currency),
       ...(typeof row.foreignCurrency === 'string' && /^[A-Z]{3}$/i.test(row.foreignCurrency) && foreignAmount !== undefined
         ? { foreignCurrency: row.foreignCurrency.toUpperCase(), foreignAmount } : {}),
@@ -127,7 +136,7 @@ export function normalizeStatement(raw: unknown, name = ''): Statement {
   const amountDue = num(data.amountDue); const previousBalance = num(data.previousBalance);
   return { bank, statementType, statementMonth, accounts, rows,
     ...(amountDue !== undefined ? { amountDue: Math.max(0, Math.round(amountDue)) } : {}),
-    ...(isDate(data.dueDate) ? { dueDate: data.dueDate } : {}),
+    ...(toDate(data.dueDate) ? { dueDate: toDate(data.dueDate) } : {}),
     ...(previousBalance !== undefined ? { previousBalance } : {}) };
 }
 

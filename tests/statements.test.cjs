@@ -58,3 +58,16 @@ test('stored rows keep known account spellings and mark card payments',()=>{
   assert.deepEqual(rows.map(row=>[row.account,row.kind,row.source_seq]),[['12345**789*','card_payment',1],['','normal',2]]);
   assert.equal(s.toTransactionRows({bank:'甲銀行',statementType:'debit_card',statementMonth:'2026-02',accounts:[],rows:[{account:'',txnDate:'2026-02-02',description:'x',memo:'',amount:-1,currency:'TWD',cardPayment:false}]},[])[0].kind,'debit_card_detail');
 });
+
+test('due dates printed with slashes, dots or ROC years still make a card bill',()=>{
+  assert.equal(s.toDate('2027/01/06'),'2027-01-06');
+  assert.equal(s.toDate('2027.1.6'),'2027-01-06');
+  assert.equal(s.toDate('116/01/06'),'2027-01-06');
+  assert.equal(s.toDate('2027-02-30'),undefined);
+  assert.equal(s.toDate('01/06'),undefined);
+  const statement=s.normalizeStatement({bank:'乙銀行',statementType:'credit_card',statementMonth:'2026-11',amountDue:1200,dueDate:'2027/01/06',previousBalance:500,
+    transactions:[{txnDate:'2026/11/20',postDate:'115/11/23',description:'超市',amount:-1200}]},'乙銀行_2026年11月_信用卡帳單.pdf');
+  assert.equal(statement.dueDate,'2027-01-06');
+  assert.equal(statement.rows[0].txnDate,'2026-11-20');assert.equal(statement.rows[0].postDate,'2026-11-23');
+  assert.deepEqual(s.cardBill(statement),{title:'乙信用卡',month:'2026-11',due:'2027-01-06',amount:1200});
+});
