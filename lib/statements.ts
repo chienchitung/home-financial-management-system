@@ -167,6 +167,7 @@ export function checkStatement(statement: Statement): StatementCheck[] {
     else if (statement.rows.some(row => row.balance !== undefined)) checks.push({ label: '逐筆餘額', ok: true, detail: '每筆交易都和前後餘額相符。' });
   }
   if (statement.statementType === 'credit_card') {
+    if (!statement.dueDate) checks.push({ label: '繳款期限', ok: false, detail: '沒有讀到，請在上方填入，否則匯入後不會建立帳單。' });
     if (statement.amountDue === undefined) checks.push({ label: '本期應繳', ok: false, detail: '沒有讀到本期應繳金額。' });
     else if (statement.previousBalance !== undefined) {
       const expected = Math.max(0, Math.round(statement.previousBalance - statement.rows.reduce((sum, row) => sum + row.amount, 0)));

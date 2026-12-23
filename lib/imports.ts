@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { GeminiError, readStatementPdf } from './gemini';
 import { database, geminiConfig, ledgerId, readSettings, runAction, storageMode, StorageUnavailable, writeSettings } from './repository';
-import { cardBill, checkStatement, hintFromName, normalizeStatement, notStatement, STATEMENT_PROMPT, STATEMENT_SCHEMA, StatementError, toTransactionRows, type Statement, type StatementCheck } from './statements';
+import { cardBill, checkStatement, hintFromName, normalizeStatement, notStatement, STATEMENT_PROMPT, STATEMENT_SCHEMA, StatementError, toDate, toTransactionRows, type Statement, type StatementCheck } from './statements';
 import { LedgerError } from './store';
 
 /**
@@ -243,6 +243,35 @@ export async function decideImport(id: string, decision: 'import' | 'skip', acto
   } finally { client.release(); }
   const bill = statement && cardBill(statement);
   if (bill) await runAction({ action: 'statement_bill', ...bill }, actor ?? undefined);
+}
+
+export type ImportEdit = { statementMonth?: string; amountDue?: number; dueDate?: string };
+
+/** Corrects what the model read before the statement is imported; the checks are worked out again. */
+export async function editImport(id: string, edit: ImportEdit) {
+  requireDatabase();
+  const db = await database();
+  const { rows } = await db.query<{ status: string; statement: Statement | null }>(
+    'SELECT status, statement FROM statement_imports WHERE id = $1 AND ledger_id = $2', [id, ledgerId()]);
+  const row = rows[0];
+  if (!row) throw new LedgerError('找不到這份對帳單。');
+  if (row.status !== 'parsed' || !row.statement) throw new LedgerError('這份對帳單還沒辨識完成或已處理過。');
+  const statement: Statement = { ...row.statement };
+  if (edit.statementMonth !== undefined) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(edit.statementMonth)) throw new LedgerError('月份格式不正確。');
+    statement.statementMonth = edit.statementMonth;
+  }
+  if (edit.amountDue !== undefined) {
+    if (!Number.isInteger(edit.amountDue) || edit.amountDue < 0 || edit.amountDue > 999_999_999) throw new LedgerError('本期應繳請填 0 以上的整數。');
+    statement.amountDue = edit.amountDue;
+  }
+  if (edit.dueDate !== undefined) {
+    const due = toDate(edit.dueDate);
+    if (!due) throw new LedgerError('繳款期限格式不正確。');
+    statement.dueDate = due;
+  }
+  await db.query('UPDATE statement_imports SET statement = $2, checks = $3, updated_at = now() WHERE id = $1',
+    [id, JSON.stringify(statement), JSON.stringify(checkStatement(statement))]);
 }
 
 export async function retryImport(id: string) {

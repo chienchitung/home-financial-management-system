@@ -71,3 +71,9 @@ test('due dates printed with slashes, dots or ROC years still make a card bill',
   assert.equal(statement.rows[0].txnDate,'2026-11-20');assert.equal(statement.rows[0].postDate,'2026-11-23');
   assert.deepEqual(s.cardBill(statement),{title:'乙信用卡',month:'2026-11',due:'2027-01-06',amount:1200});
 });
+
+test('a card statement without a due date is flagged for review',()=>{
+  const statement=s.normalizeStatement({bank:'乙銀行',statementType:'credit_card',statementMonth:'2026-11',amountDue:0,transactions:[{txnDate:'2026-11-20',description:'超市',amount:-100}]},'乙銀行_2026年11月_信用卡帳單.pdf');
+  assert.ok(s.checkStatement(statement).some(check=>check.label==='繳款期限'&&!check.ok));
+  assert.ok(!s.checkStatement({...statement,dueDate:'2026-12-10'}).some(check=>check.label==='繳款期限'));
+});

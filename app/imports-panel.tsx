@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { ImportItem } from '../lib/imports';
+import type { ImportEdit, ImportItem } from '../lib/imports';
 import type { Statement } from '../lib/statements';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
@@ -36,17 +36,30 @@ export function ImportsPanel({ onImported }: { onImported: () => void }) {
     finally { setWorking(''); }
   }
 
+  async function edit(item: ImportItem, changes: ImportEdit) {
+    setWorking(item.id + 'edit'); setMessage(undefined);
+    try {
+      const response = await fetch(`/api/imports/${item.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'edit', changes }) });
+      if (response.status === 401) { window.location.href = '/login'; return; }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || '修改失敗，請稍後再試。');
+      setItems(result.items ?? []);
+      setMessage({ text: '已更新，匯入時會用修改後的內容。' });
+    } catch (error) { setMessage({ text: error instanceof Error ? error.message : '修改失敗', error: true }); }
+    finally { setWorking(''); }
+  }
+
   if (!items.length && !message) return null;
   const ready = items.filter(item => item.status === 'parsed').length;
   return <section className="panel imports-panel" aria-labelledby="imports-title">
     <div className="section-title wrap"><div><h2 id="imports-title">新的對帳單 <span className="count">{items.length}</span></h2>
-      <small>從 Google Drive 自動收到，Gemini 讀出後請核對；按「匯入」才會計入收支{ready ? `，${ready} 份可匯入` : ''}。</small></div></div>
+      <small>從 Google Drive 自動收到，Gemini 讀出後請核對，讀錯的欄位可以直接改；按「匯入」才會計入收支{ready ? `，${ready} 份可匯入` : ''}。</small></div></div>
     {message && <p className={'inline-message ' + (message.error ? 'error' : 'ok')} role={message.error ? 'alert' : 'status'}><Icon name={message.error ? 'info' : 'check'} />{message.text}</p>}
-    <div className="import-list">{items.map(item => <ImportCard key={item.id} item={item} working={working} act={act} />)}</div>
+    <div className="import-list">{items.map(item => <ImportCard key={item.id} item={item} working={working} act={act} edit={edit} />)}</div>
   </section>;
 }
 
-function ImportCard({ item, working, act }: { item: ImportItem; working: string; act: (item: ImportItem, action: 'import' | 'skip' | 'retry') => void }) {
+function ImportCard({ item, working, act, edit }: { item: ImportItem; working: string; act: (item: ImportItem, action: 'import' | 'skip' | 'retry') => void; edit: (item: ImportItem, changes: ImportEdit) => void }) {
   const statement = item.statement;
   const failedChecks = (item.checks ?? []).filter(check => !check.ok);
   const busy = working.startsWith(item.id);
@@ -60,7 +73,7 @@ function ImportCard({ item, working, act }: { item: ImportItem; working: string;
         {item.status === 'received' ? (stuck ? '辨識中斷' : '辨識中…') : item.status === 'failed' ? '無法匯入' : failedChecks.length ? '請核對' : '核對無誤'}</span>
     </div>
     {item.error && <p className="import-error">{item.error}</p>}
-    {statement && <StatementSummary statement={statement} />}
+    {statement && <StatementSummary statement={statement} editable={item.status === 'parsed' && !busy} onEdit={changes => edit(item, changes)} />}
     {!!item.checks?.length && <ul className="check-list">{item.checks.map(check => <li key={check.label} className={check.ok ? 'ok' : 'bad'}>
       <Icon name={check.ok ? 'check' : 'info'} /><span><b>{check.label}</b>{check.detail}</span></li>)}</ul>}
     {statement && statement.rows.length > 0 && <details className="import-rows"><summary>查看 {statement.rows.length} 筆明細</summary>
@@ -79,11 +92,21 @@ function ImportCard({ item, working, act }: { item: ImportItem; working: string;
   </article>;
 }
 
-function StatementSummary({ statement }: { statement: Statement }) {
+/** The headline figures. While the statement waits for import, the ones a bill depends on can be corrected in place. */
+function StatementSummary({ statement, editable, onEdit }: { statement: Statement; editable: boolean; onEdit: (changes: ImportEdit) => void }) {
   const out = statement.rows.filter(row => row.amount < 0 && !row.cardPayment && row.currency === 'TWD').reduce((sum, row) => sum + row.amount, 0);
   const inn = statement.rows.filter(row => row.amount > 0 && !row.cardPayment && row.currency === 'TWD').reduce((sum, row) => sum + row.amount, 0);
-  const facts = statement.statementType === 'credit_card'
-    ? [['本期應繳', statement.amountDue === undefined ? '未讀到' : statement.amountDue === 0 ? '免繳（NT$ 0）' : money(statement.amountDue)], ['繳款期限', statement.dueDate ?? '未讀到'], ['消費', amount(out)], ['交易', `${statement.rows.length} 筆`]]
-    : [['支出', amount(out)], ['存入', amount(inn)], ['交易', `${statement.rows.length} 筆`], ['帳戶', `${statement.accounts.length || '—'} 個`]];
+  const card = statement.statementType === 'credit_card';
+  const month = <input type="month" aria-label="帳單月份" key={statement.statementMonth} defaultValue={statement.statementMonth} disabled={!editable} required
+    onChange={event => { const value = event.target.value; if (value && value !== statement.statementMonth) onEdit({ statementMonth: value }); }}/>;
+  const due = <input type="number" aria-label="本期應繳" inputMode="numeric" min="0" step="1" key={statement.amountDue ?? 'none'} defaultValue={statement.amountDue ?? ''}
+    placeholder="未讀到" disabled={!editable} required
+    onBlur={event => { const value = event.target.value.trim(); const number = Number(value);
+      if (value && Number.isInteger(number) && number !== statement.amountDue) onEdit({ amountDue: number }); }}/>;
+  const date = <input type="date" aria-label="繳款期限" key={statement.dueDate ?? 'none'} defaultValue={statement.dueDate ?? ''} disabled={!editable} required
+    onChange={event => { const value = event.target.value; if (value && value !== statement.dueDate) onEdit({ dueDate: value }); }}/>;
+  const facts: [string, React.ReactNode][] = card
+    ? [['帳單月份', month], ['本期應繳', due], ['繳款期限', date], ['消費', amount(out)], ['交易', `${statement.rows.length} 筆`]]
+    : [['對帳單月份', month], ['支出', amount(out)], ['存入', amount(inn)], ['交易', `${statement.rows.length} 筆`], ['帳戶', `${statement.accounts.length || '—'} 個`]];
   return <dl className="import-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }

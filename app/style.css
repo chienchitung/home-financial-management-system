@@ -285,7 +285,11 @@ nav button .icon { width: 20px; height: 20px; }
 .import-title small { color: var(--ink-3); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-tile.warn { background: var(--expense-soft); color: var(--danger); }
 .import-error { margin: 10px 0 0; color: var(--danger); font-size: var(--fs-sm); }
-.import-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
+.import-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 0; }
+.import-facts input { width: 100%; min-width: 0; padding: 2px 0; border: 0; border-bottom: 1px dashed var(--ink-3); border-radius: 0; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+.import-facts input:focus { border-bottom: 1px solid var(--brand); box-shadow: none; }
+.import-facts input:invalid { border-bottom: 2px solid var(--danger); }
+.import-facts input:disabled { border-bottom-color: transparent; opacity: 1; }
 .import-facts div { padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); }
 .import-facts dt { color: var(--ink-3); font-size: var(--fs-xs); }
 .import-facts dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }

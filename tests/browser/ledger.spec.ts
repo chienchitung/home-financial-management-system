@@ -444,3 +444,25 @@ test('cash income can be added and deleted from the overview', async ({ page }) 
   await editor.getByRole('button',{name:'刪除 2026-02 稿費'}).click();
   await expect(editor.locator('summary')).toHaveText('現金收入（1 筆）');
 });
+
+test('a pending card statement\'s due date and amount can be corrected in place', async ({ page }) => {
+  // Fictional statement; the AI left the due date out.
+  const statement:Record<string,unknown>={bank:'乙銀行',statementType:'credit_card',statementMonth:'2026-11',amountDue:1200,previousBalance:500,accounts:[],
+    rows:[{account:'',txnDate:'2026-11-20',description:'超市',memo:'',amount:-1200,currency:'TWD',cardPayment:false}]};
+  const item=()=>({id:'00000000-0000-4000-8000-000000000001',name:'乙銀行_2026年11月_信用卡帳單.pdf',status:'parsed',createdAt:'2026-12-22 08:00',retryable:true,statement:{...statement},checks:[]});
+  const sent:unknown[]=[];
+  await page.route('**/api/imports',route=>route.fulfill({json:{available:true,items:[item()]}}));
+  await page.route('**/api/imports/*',async route=>{const body=route.request().postDataJSON();sent.push(body);Object.assign(statement,body.changes);
+    await route.fulfill({json:{available:true,items:[item()]}});});
+  await page.goto('/');
+  const card=page.getByRole('article').filter({hasText:'乙銀行'});
+  const due=card.getByLabel('繳款期限');
+  await expect(due).toHaveValue('');
+  await due.fill('2027-01-06');
+  await expect(page.getByRole('status')).toContainText('已更新');
+  await expect(due).toHaveValue('2027-01-06');
+  const amount=card.getByLabel('本期應繳');
+  await amount.fill('1250');await amount.blur();
+  await expect(amount).toHaveValue('1250');
+  expect(sent).toEqual([{action:'edit',changes:{dueDate:'2027-01-06'}},{action:'edit',changes:{amountDue:1250}}]);
+});
