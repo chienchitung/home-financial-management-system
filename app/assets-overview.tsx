@@ -56,12 +56,7 @@ export function AssetsOverview() {
       <dl className="composition-legend">{parts.map(part =>
         <div key={part.key} className={part.key}><dt>{part.label}</dt><dd>{money(part.value)}<small>{percent(part.value / latest.total)}</small></dd></div>)}</dl>
     </section>
-    <section className="panel" aria-labelledby="asset-trend-title">
-      <div className="section-title wrap"><div><h2 id="asset-trend-title">每月底資產</h2>
-        <small>點選月份可查看當時各帳戶餘額。</small></div></div>
-      <AssetBars months={summary.months} active={latest.month} onSelect={setMonth}/>
-    </section>
-    {holdings && <Holdings summary={holdings}/>}
+    {/* Where the money is comes first: it is what is looked up most. */}
     <section className="panel asset-list-panel" aria-labelledby="asset-list-title">
       <div className="section-title"><h2 id="asset-list-title">各機構餘額</h2><small>{fullMonth(latest.month)}底</small></div>
       <ul className="institution-list">{summary.institutions.map(group => <li key={group.institution} className={group.accounts.every(row => row.kind === 'securities') ? 'securities' : 'bank'}>
@@ -85,6 +80,12 @@ export function AssetsOverview() {
         {summary.stale.length > 0 && <p>標示「資料只到」的帳戶還沒有這個月的對帳單，先沿用最後一期的餘額。</p>}
       </div>
     </section>
+    <section className="panel" aria-labelledby="asset-trend-title">
+      <div className="section-title wrap"><div><h2 id="asset-trend-title">每月底資產</h2>
+        <small>點選月份可查看當時各帳戶餘額。</small></div></div>
+      <AssetBars months={summary.months} active={latest.month} onSelect={setMonth}/>
+    </section>
+    {holdings && <Holdings summary={holdings}/>}
   </>;
 }
 
