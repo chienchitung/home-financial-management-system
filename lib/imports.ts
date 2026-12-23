@@ -51,21 +51,31 @@ async function existingTables() {
   return rows.map(row => row.name);
 }
 
-/** Of the files the script sees in Drive, the ones the ledger does not have yet (by Drive id, or by name for earlier imports). */
+/** Old card statements whose PDF is asked for per sync, so a daily run stays inside Apps Script's time limit. */
+const ARCHIVE_PER_SYNC = 30;
+const IMPORTED_CARD_FILES = "SELECT source_file FROM bank_transactions WHERE statement_type = 'credit_card'";
+
+/**
+ * Of the files the script sees in Drive, the ones the ledger does not have yet (by Drive id, or by name for earlier
+ * imports), plus a few card statements imported before PDFs were kept, so a bill can open its statement in the ledger.
+ */
 export async function filesToUpload(files: { id: string; name: string }[]) {
   requireDatabase();
   const clean = files.filter(file => typeof file?.id === 'string' && typeof file?.name === 'string' && !notStatement(file.name)).slice(0, 2000);
   if (!clean.length) return [];
   const db = await database();
   const extra = (await existingTables()).map(table => `UNION SELECT source_file FROM ${table}`).join(' ');
-  const { rows } = await db.query<{ id: string }>(
-    `WITH seen AS (SELECT drive_file_id AS key FROM statement_imports WHERE ledger_id = $2 AND drive_file_id IS NOT NULL
-       UNION SELECT name FROM statement_imports WHERE ledger_id = $2 AND status IN ('imported', 'skipped')
-       UNION SELECT source_file FROM bank_transactions ${extra})
-     SELECT f.id FROM jsonb_to_recordset($1::jsonb) AS f(id text, name text)
-     WHERE NOT EXISTS (SELECT 1 FROM seen WHERE seen.key = f.id OR seen.key = f.name)`,
+  const { rows } = await db.query<{ id: string; archive: boolean }>(
+    `WITH kept AS (SELECT drive_file_id AS key FROM statement_imports WHERE ledger_id = $2 AND drive_file_id IS NOT NULL
+       UNION SELECT name FROM statement_imports WHERE ledger_id = $2 AND status IN ('imported', 'skipped')),
+     imported AS (SELECT source_file AS name FROM bank_transactions ${extra}),
+     cards AS (${IMPORTED_CARD_FILES})
+     SELECT f.id, EXISTS (SELECT 1 FROM cards WHERE cards.source_file = f.name) AS archive
+     FROM jsonb_to_recordset($1::jsonb) AS f(id text, name text)
+     WHERE NOT EXISTS (SELECT 1 FROM kept WHERE kept.key = f.id OR kept.key = f.name)
+       AND (NOT EXISTS (SELECT 1 FROM imported WHERE imported.name = f.name) OR EXISTS (SELECT 1 FROM cards WHERE cards.source_file = f.name))`,
     [JSON.stringify(clean.map(file => ({ id: file.id, name: file.name }))), ledgerId()]);
-  return rows.map(row => row.id);
+  return [...rows.filter(row => !row.archive), ...rows.filter(row => row.archive).slice(0, ARCHIVE_PER_SYNC)].map(row => row.id);
 }
 
 /** Stores one PDF. Returns the import id and whether it still needs reading. */
@@ -81,6 +91,14 @@ export async function receiveFile(file: File, driveFileId: string | null, fileNa
   if (existing.rows[0]) {
     if (driveFileId) await db.query('UPDATE statement_imports SET drive_file_id = $1 WHERE id = $2 AND drive_file_id IS NULL', [driveFileId, existing.rows[0].id]);
     return { id: existing.rows[0].id, needsReading: false };
+  }
+  // A card statement whose lines were imported before PDFs were kept: keep the file only, without reading it again.
+  const archived = await db.query(`${IMPORTED_CARD_FILES} AND source_file = $1 LIMIT 1`, [name]);
+  if (archived.rowCount) {
+    const id = randomUUID();
+    await db.query(`INSERT INTO statement_imports (id, ledger_id, drive_file_id, name, sha256, bytes, status, note)
+      VALUES ($1, $2, $3, $4, $5, $6, 'imported', '先前已匯入明細，補存原檔')`, [id, ledgerId(), driveFileId, name, sha, bytes]);
+    return { id, needsReading: false };
   }
   // Password-protected PDFs and brokerage statements cannot be imported; say so instead of sending them to Gemini.
   const encrypted = /\/Encrypt\s/.test(bytes.toString('latin1'));
