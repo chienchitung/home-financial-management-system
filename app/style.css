@@ -569,6 +569,13 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
 .review h2 { outline-offset: 4px; }
 .review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; margin-top: 16px; }
 .review-grid.single { grid-template-columns: minmax(0, 560px); }
+/* A card bill: its statement lines at full width above the form, so neither is squeezed. */
+.review-grid.statement { grid-template-columns: minmax(0, 1fr); }
+.card-statement .table-scroll { max-height: min(50vh, 480px); overflow-x: hidden; }
+.card-statement .data-table { table-layout: fixed; font-size: var(--fs-sm); }
+.card-statement .data-table th:nth-child(1) { width: 4.2em; }
+.card-statement .data-table th:nth-child(3) { width: 7.5em; }
+.card-statement .data-table td.text { min-width: 0; overflow-wrap: anywhere; }
 .review-grid form { grid-template-columns: 1fr 1fr; align-items: start; column-gap: 14px; }
 .review-grid form > label:not(.check-label) { width: 100%; }
 .review-grid form > label input, .review-grid form > label select { width: 100%; }

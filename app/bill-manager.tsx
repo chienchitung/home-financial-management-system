@@ -28,7 +28,7 @@ export function BillEditor({ record, data, editing, busy, send, close }: {
     autoDebit: form.get("autoDebit") === "on", coveredByCard: form.get("coveredByCard") === "on" }; }
   return <section ref={editor} className="panel review" aria-label={editing ? '修改帳單' : '核對草稿'}>
     <div className="section-title"><h2 ref={heading} tabIndex={-1}>{editing ? '修改' : '核對'} {record.title || '新帳單'}</h2><button disabled={busy} onClick={() => guard(close, editor.current?.querySelector('form'))}>{editing ? '關閉' : '返回清單'}</button></div>
-    <div className={'review-grid'+(hasSource?'':' single')}>
+    <div className={'review-grid'+(hasSource?'':' single')+(editing && record.source === 'card' ? ' statement' : '')}>
       {hasSource&&<div className="source">
         <h3>原始來源</h3>
         {record.attachmentId ? <>
