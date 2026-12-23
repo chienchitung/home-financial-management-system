@@ -747,6 +747,8 @@ main { width: 100%; max-width: 1180px; padding: 32px clamp(20px, 3.5vw, 48px) 72
   .overview-layout:has(> .period-switch) > .overview-split.spending { grid-row: 2 / span 4; }
   .assets-layout > .asset-list-panel { grid-column: 2; grid-row: 1 / span 3; }
   .bills-layout { grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; }
+  /* A bill row reads name, status and amount across; past this width they drift too far apart. */
+  main:has(.bills-layout) { max-width: 1520px; }
 }
 @media (max-width: 1100px) {
   .bills-layout { grid-template-columns: minmax(0, 1fr); }
