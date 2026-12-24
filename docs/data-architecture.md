@@ -195,3 +195,25 @@ FROM bills ORDER BY month, title;
 - 驗證通過且觀察一段時間後，再決定是否刪除 `ledgers.data` 或整張 `ledgers` 表；
   刪除前須先將 `ledger_events` / `attachments` 的外鍵改指到 `households(id)`。
 - `scripts/db-import.mjs` 已改寫為寫入新表；舊的整包 JSONB 匯入邏輯不再使用。
+- `scripts/migrate-to-normalized-schema.sql` 是本次遷移的一次性腳本，遷移已完成，保留作為紀錄。
+
+## 10. 遷移後新增的資料表與檢視表（2026-12-24 更新）
+
+正規化之後，對帳單匯入與分析又加了下列資料表。建表語句都在 `lib/db-schema.ts`，啟動時以 `CREATE TABLE IF NOT EXISTS` 建立。
+
+| 資料表 | 用途 |
+|---|---|
+| `bank_transactions` | 已匯入的銀行與信用卡交易，一筆一列；`source_file`＋`source_seq` 指回原始對帳單。沒有 `ledger_id`。 |
+| `statement_imports` | Drive 傳來的每份 PDF：原檔（`bytes`）、雜湊、狀態（received／parsed／failed／imported／skipped）、讀出的內容與核對結果。舊帳單補存的原檔狀態為 imported，`note` 註明補存。 |
+| `statement_files` | 補存原檔前，用檔名對應 Drive 檔案 ID 的對照表；原檔都已存入 `statement_imports` 後只作備援。 |
+| `cash_income` | 手動記錄的現金收入（月份、名稱、金額）。 |
+| `app_settings` | 加密後的 Gemini API key、同步金鑰雜湊等設定。 |
+
+讀取用的檢視表（`cashflow_monthly`、`cashflow_oneoff`、`cashflow_income_oneoff`、`cashflow_daily_groups`、`asset_balances`、`fx_rates` 等）含交易分類規則與私人帳戶資訊，只存在資料庫，不在這個儲存庫。程式找不到這些檢視表時，總覽與資產頁顯示「還沒有資料」，不會出錯。
+
+### 原檔與明細的對應
+- 信用卡帳單（`bills.source = 'card'`）的標題由銀行名稱推得，例如「某某商業銀行」→「某某信用卡」、「中國信託」→「中信信用卡」；以標題＋帳單月份查 `bank_transactions` 取得明細。
+- 原檔：先找同檔名、狀態 imported 的 `statement_imports`，找不到才用 `statement_files` 的 Drive 連結。
+
+### 測試
+- `tests/db.test.cjs` 在 `TEST_DATABASE_URL` 指向的拋棄式資料庫上建立獨立 schema，涵蓋上述資料表的匯入、去重、補存原檔流程；GitHub Actions 每次推送都會執行。
