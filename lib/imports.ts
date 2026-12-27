@@ -196,7 +196,11 @@ export type ImportItem = {
   /** Reading again can help (not a brokerage or password-protected file). */
   retryable: boolean;
   statement?: Statement; checks?: StatementCheck[];
+  /** For a bank statement: large cash purchases already recorded for its month, paid with withdrawn cash. */
+  cashRecorded?: { label: string; amount: number; recordedOn: string }[];
 };
+/** A purchase named for one or more withdrawals when their statement is imported. */
+export type ImportPurchase = { month: string; label: string; amount: number };
 
 /** Everything waiting for a decision, oldest first. */
 export async function listImports(): Promise<{ available: boolean; items: ImportItem[] }> {
@@ -210,7 +214,17 @@ export async function listImports(): Promise<{ available: boolean; items: Import
     const duplicate = await duplicateCheck(row.statement as Statement);
     row.checks = [...(duplicate ? [duplicate] : []), ...((row.checks ?? []) as StatementCheck[]).filter(check => check.label !== '重複匯入')];
   }
+  const recorded = new Map<string, { label: string; amount: number; recordedOn: string }[]>();
+  const months = rows.filter(row => row.status === 'parsed' && (row.statement as Statement | null)?.statementType === 'account').map(row => (row.statement as Statement).statementMonth);
+  if (months.length && (await db.query("SELECT to_regclass('cash_spend') IS NOT NULL AS ok")).rows[0]?.ok) {
+    const spent = await db.query<{ month: string; label: string; amount: string; recorded_on: string }>(
+      `SELECT month, label, amount, to_char(created_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD') AS recorded_on FROM cash_spend
+       WHERE ledger_id = $1 AND from_bank AND month = ANY($2) ORDER BY created_at`, [ledgerId(), months]);
+    for (const item of spent.rows) recorded.set(item.month, [...(recorded.get(item.month) ?? []), { label: item.label, amount: Number(item.amount), recordedOn: item.recorded_on }]);
+  }
   return { available: true, items: rows.map(row => ({ id: row.id, name: row.name, status: row.status, createdAt: row.created_at,
+    ...(recorded.has((row.statement as Statement | null)?.statementMonth ?? '') && (row.statement as Statement).statementType === 'account'
+      ? { cashRecorded: recorded.get((row.statement as Statement).statementMonth) } : {}),
     retryable: !(row.status === 'failed' && /證券|密碼|看不出這是/.test(row.error ?? '')),
     ...(row.error ? { error: row.error } : {}), ...(row.note ? { note: row.note } : {}),
     ...(row.statement ? { statement: row.statement } : {}), ...(row.checks ? { checks: row.checks } : {}) })) };
@@ -225,7 +239,7 @@ export async function importFile(id: string) {
 }
 
 /** Imports the reviewed lines (and a card statement's bill) or skips the file. */
-export async function decideImport(id: string, decision: 'import' | 'skip', actor: string | null) {
+export async function decideImport(id: string, decision: 'import' | 'skip', actor: string | null, purchases: ImportPurchase[] = []) {
   requireDatabase();
   const db = await database();
   const client = await db.connect();
@@ -254,6 +268,11 @@ export async function decideImport(id: string, decision: 'import' | 'skip', acto
          FROM jsonb_to_recordset($1::jsonb) AS r(txn_date date, post_date date, bank text, statement_type text, statement_month text,
            account text, currency text, description text, memo text, amount numeric, balance numeric, foreign_currency text,
            foreign_amount numeric, kind text, source_seq integer)`, [JSON.stringify(lines), row.name]);
+      // Withdrawals named as a purchase: the cash moves from daily to one-off spending (see CashSpend in lib/cashflow.ts).
+      if (purchases.length && statement.statementType === 'account') await client.query(
+        `INSERT INTO cash_spend (ledger_id, month, label, amount, from_bank)
+         SELECT $1, month, label, amount, true FROM jsonb_to_recordset($2::jsonb) AS p(month text, label text, amount bigint)`,
+        [ledgerId(), JSON.stringify(purchases)]);
       await client.query("UPDATE statement_imports SET status = 'imported', decided_by = $2, updated_at = now() WHERE id = $1", [id, actor]);
     }
     await client.query('COMMIT');

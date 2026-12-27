@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import type { ImportEdit, ImportItem } from '../lib/imports';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ImportEdit, ImportItem, ImportPurchase } from '../lib/imports';
+import { withdrawalsToAsk, WITHDRAWAL_ASK_FROM, type Withdrawal } from '../lib/cashflow';
 import type { Statement } from '../lib/statements';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
@@ -22,15 +23,16 @@ export function ImportsPanel({ onImported }: { onImported: () => void }) {
   const reading = items.some(item => item.status === 'received');
   useEffect(() => { if (!reading) return; const timer = setInterval(load, 5000); return () => clearInterval(timer); }, [reading, load]);
 
-  async function act(item: ImportItem, action: 'import' | 'skip' | 'retry') {
+  async function act(item: ImportItem, action: 'import' | 'skip' | 'retry', purchases: ImportPurchase[] = []) {
     setWorking(item.id + action); setMessage(undefined);
     try {
-      const response = await fetch(`/api/imports/${item.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });
+      const response = await fetch(`/api/imports/${item.id}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, ...(purchases.length ? { purchases } : {}) }) });
       if (response.status === 401) { window.location.href = '/login'; return; }
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || '處理失敗，請稍後再試。');
       setItems(result.items ?? []);
-      if (action === 'import') { setMessage({ text: `已匯入 ${item.name}。` }); onImported(); }
+      if (action === 'import') { setMessage({ text: `已匯入 ${item.name}。` + (purchases.length ? `並記下 ${purchases.length} 筆現金大額支出。` : '') }); onImported(); }
       if (action === 'skip') setMessage({ text: `已略過 ${item.name}。` });
     } catch (error) { setMessage({ text: error instanceof Error ? error.message : '處理失敗', error: true }); }
     finally { setWorking(''); }
@@ -59,12 +61,29 @@ export function ImportsPanel({ onImported }: { onImported: () => void }) {
   </section>;
 }
 
-function ImportCard({ item, working, act, edit }: { item: ImportItem; working: string; act: (item: ImportItem, action: 'import' | 'skip' | 'retry') => void; edit: (item: ImportItem, changes: ImportEdit) => void }) {
+function ImportCard({ item, working, act, edit }: { item: ImportItem; working: string; act: (item: ImportItem, action: 'import' | 'skip' | 'retry', purchases?: ImportPurchase[]) => void; edit: (item: ImportItem, changes: ImportEdit) => void }) {
   const statement = item.statement;
   const failedChecks = (item.checks ?? []).filter(check => !check.ok);
   const busy = working.startsWith(item.id);
   const stuck = item.status === 'received' && Date.now() - new Date(item.createdAt.replace(' ', 'T') + ':00+08:00').getTime() > 120_000;
   const title = statement ? `${statement.bank} ${Number(statement.statementMonth.slice(5))} 月${TYPE_LABEL[statement.statementType] ?? ''}` : item.name;
+  // Large cash withdrawals: what were they for? Unanswered ones stay daily spending.
+  const recorded = item.cashRecorded ?? [];
+  const withdrawals = useMemo(() => statement?.statementType === 'account' && item.status === 'parsed'
+    ? withdrawalsToAsk(statement.rows, recorded.reduce((sum, entry) => sum + entry.amount, 0)) : { ask: [], covered: [] },
+  [statement, item.status, recorded]);
+  const [named, setNamed] = useState<Record<number, string>>({});
+  const [missing, setMissing] = useState(false);
+  function importWithPurchases() {
+    const chosen = withdrawals.ask.filter(row => row.index in named);
+    if (chosen.some(row => !named[row.index].trim())) { setMissing(true); return; }
+    const groups = new Map<string, ImportPurchase>();
+    for (const row of chosen) {
+      const label = named[row.index].trim(); const month = row.txnDate.slice(0, 7); const key = month + '\u0000' + label;
+      groups.set(key, { month, label, amount: (groups.get(key)?.amount ?? 0) + row.amount });
+    }
+    act(item, 'import', [...groups.values()]);
+  }
   return <article className={'import-card status-' + item.status}>
     <div className="import-head">
       <span className={'icon-tile' + (item.status === 'failed' ? ' warn' : '')}><Icon name={statement?.statementType === 'credit_card' || statement?.statementType === 'debit_card' ? 'card' : statement ? 'bank' : 'paper'} /></span>
@@ -82,14 +101,41 @@ function ImportCard({ item, working, act, edit }: { item: ImportItem; working: s
           <td>{row.txnDate.slice(5)}</td><td className="text">{row.description}{row.memo ? <small> {row.memo}</small> : null}{row.cardPayment ? <small> （繳卡費）</small> : null}</td>
           <td>{row.account || '—'}</td><td className={row.amount < 0 ? 'out' : 'in'}>{row.currency !== 'TWD' ? row.currency + ' ' : ''}{amount(row.amount)}</td></tr>)}</tbody></table></div>
     </details>}
+    {(withdrawals.ask.length > 0 || withdrawals.covered.length > 0) && <CashAsk ask={withdrawals.ask} recorded={recorded} named={named} missing={missing}
+      disabled={busy} onChange={(index, value) => { setMissing(false); setNamed(current => { const next = { ...current };
+        if (value === undefined) delete next[index]; else next[index] = value; return next; }); }}/>}
     <div className="import-actions">
       <a className="text-button" href={`/api/imports/${item.id}/file`} target="_blank" rel="noreferrer">開啟 PDF</a>
       <span className="spacer" />
       {item.retryable && (item.status === 'failed' || stuck || failedChecks.length > 0) && <button type="button" disabled={busy} onClick={() => act(item, 'retry')}>{working === item.id + 'retry' ? '辨識中…' : '重新辨識'}</button>}
       <button type="button" disabled={busy} onClick={() => act(item, 'skip')}>略過</button>
-      {item.status === 'parsed' && <button type="button" className="primary" disabled={busy} onClick={() => act(item, 'import')}>{working === item.id + 'import' ? '匯入中…' : failedChecks.length ? '仍要匯入' : '匯入'}</button>}
+      {item.status === 'parsed' && <button type="button" className="primary" disabled={busy} onClick={importWithPurchases}>{working === item.id + 'import' ? '匯入中…' : failedChecks.length ? '仍要匯入' : '匯入'}</button>}
     </div>
   </article>;
+}
+
+/**
+ * Asks what large cash withdrawals were for. A named one becomes a cash purchase on import, moving it from daily to
+ * one-off spending; purchases already recorded for the month account for the earliest withdrawals and are not asked again.
+ */
+function CashAsk({ ask, recorded, named, missing, disabled, onChange }: { ask: Withdrawal[]; recorded: NonNullable<ImportItem['cashRecorded']>;
+  named: Record<number, string>; missing: boolean; disabled: boolean; onChange: (index: number, value: string | undefined) => void }) {
+  return <section className="cash-ask" aria-label="大額提款用途">
+    {ask.length > 0 && <>
+      <h4>這幾筆大額提款是做什麼用的？</h4>
+      <p>單筆 {money(WITHDRAWAL_ASK_FROM)} 以上的提款才會問。沒選的當作日常花用，直接匯入也可以；同名的會合併成一筆。</p>
+      <ul>{ask.map(row => { const big = row.index in named; const label = `${row.txnDate.slice(5).replace('-', '/')} ${row.description} ${money(row.amount)}`;
+        return <li key={row.index}><span>{row.txnDate.slice(5).replace('-', '/')}</span><span>{row.description}</span><b>{money(row.amount)}</b>
+          <div className="pick" role="group" aria-label={label}>
+            <button type="button" aria-pressed={!big} disabled={disabled} onClick={() => onChange(row.index, undefined)}>日常花用</button>
+            <button type="button" aria-pressed={big} disabled={disabled} onClick={() => onChange(row.index, named[row.index] ?? '')}>買了大東西</button>
+            {big && <input aria-label={`${label} 買了什麼`} value={named[row.index]} maxLength={40} placeholder="買了什麼？例如：手機" disabled={disabled}
+              aria-invalid={missing && !named[row.index].trim()} onChange={event => onChange(row.index, event.target.value)} autoFocus/>}
+          </div></li>; })}</ul>
+      {missing && <p className="cash-ask-error" role="alert">請填寫買了什麼，或改選「日常花用」。</p>}
+    </>}
+    {recorded.length > 0 && <p className="done"><Icon name="check"/>已記：{recorded.map(entry => `${entry.label} ${money(entry.amount)}（${entry.recordedOn.slice(5).replace('-', '/')} 記的）`).join('、')}，已對應這個月的提款{ask.length ? '' : '，不用再填'}。</p>}
+  </section>;
 }
 
 /** The headline figures. While the statement waits for import, the ones a bill depends on can be corrected in place. */

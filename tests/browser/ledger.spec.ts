@@ -508,3 +508,28 @@ test('a cash purchase is recorded under one-off spending with where the cash cam
   await expect(editor.locator('summary')).toHaveText('現金大額支出（1 筆）');
   await expect(editor.locator('li')).toContainText('（未經銀行）');
 });
+
+test('large cash withdrawals on a bank statement can be named as a purchase when importing', async ({ page }) => {
+  // Fictional statement: two large ATM withdrawals, a transfer and a small withdrawal.
+  const rows=[['2026-12-05','現金提 ATM',-20000],['2026-12-05','現金提 ATM',-20000],['2026-12-09','跨行轉 行動網',-50000],['2026-12-20','現金提 ATM',-2000]];
+  const item={id:'00000000-0000-4000-8000-000000000011',name:'甲銀行_2026年12月_綜合對帳單.pdf',status:'parsed',createdAt:'2027-01-03 07:30',retryable:true,checks:[],
+    statement:{bank:'甲銀行',statementType:'account',statementMonth:'2026-12',accounts:[],rows:rows.map(([txnDate,description,amount])=>({account:'',txnDate,description,memo:'',amount,currency:'TWD',cardPayment:false}))}};
+  const sent:Record<string,unknown>[]=[];
+  await page.route('**/api/imports',route=>route.fulfill({json:{available:true,items:sent.length?[]:[item]}}));
+  await page.route('**/api/imports/*',async route=>{sent.push(route.request().postDataJSON());await route.fulfill({json:{available:true,items:[]}});});
+  await page.goto('/');
+  const ask=page.getByRole('region',{name:'大額提款用途'});
+  await expect(ask.locator('li')).toHaveCount(2);
+  const first=ask.getByRole('group',{name:/^12\/05 現金提 ATM/}).first();
+  const second=ask.getByRole('group',{name:/^12\/05 現金提 ATM/}).nth(1);
+  await first.getByRole('button',{name:'買了大東西'}).click();
+  await page.getByRole('button',{name:'匯入',exact:true}).click();
+  await expect(ask.getByRole('alert')).toContainText('請填寫買了什麼');
+  expect(sent).toEqual([]);
+  await first.getByRole('textbox').fill('手機');
+  await second.getByRole('button',{name:'買了大東西'}).click();
+  await second.getByRole('textbox').fill('手機');
+  await page.getByRole('button',{name:'匯入',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'已匯入'})).toContainText('並記下 1 筆現金大額支出');
+  expect(sent).toEqual([{action:'import',purchases:[{month:'2026-12',label:'手機',amount:40000}]}]);
+});

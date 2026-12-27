@@ -301,6 +301,20 @@ nav button .icon { width: 20px; height: 20px; }
 .check-list b { margin-right: 6px; color: var(--ink); }
 .import-rows { margin-top: 10px; }
 .import-rows summary { cursor: pointer; color: var(--brand); font-size: var(--fs-sm); font-weight: 600; }
+.cash-ask { margin: 14px 0 4px; padding: 14px 16px; border-radius: var(--r-md, 12px); background: var(--surface-2); }
+.cash-ask h4 { margin: 0; font-size: var(--fs-md); }
+.cash-ask > p { margin: 4px 0 10px; color: var(--ink-3); font-size: var(--fs-sm); }
+.cash-ask ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cash-ask li { display: grid; grid-template-columns: 3.2em 1fr auto; gap: 6px 10px; align-items: center; font-size: var(--fs-md); }
+.cash-ask li b { font-variant-numeric: tabular-nums; text-align: right; }
+.cash-ask .pick { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+.cash-ask .pick button { min-height: 36px; padding: 4px 14px; border-radius: 999px; font-size: var(--fs-sm); }
+.cash-ask .pick button[aria-pressed=true] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 650; }
+.cash-ask .pick input { flex: 1; min-width: 140px; min-height: 36px; }
+.cash-ask .pick input[aria-invalid=true] { border-color: var(--danger); }
+.cash-ask .done { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.cash-ask .done svg { flex: none; margin-top: 2px; color: var(--brand); }
+.cash-ask-error { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--danger); }
 .import-rows .data-table th:nth-child(-n+2), .import-rows .data-table td:nth-child(-n+2) { text-align: left; }
 .import-rows .data-table td.text { white-space: normal; min-width: 180px; }
 .import-rows .data-table th { position: sticky; top: 0; background: var(--surface); }

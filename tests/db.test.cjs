@@ -224,3 +224,20 @@ test('cash purchases move withdrawn cash from daily to one-off spending, or add 
   await assert.rejects(repo.deleteCashSpend(phone),/找不到/);
   await query('DROP VIEW cashflow_monthly; DROP VIEW cashflow_daily_groups');
 });
+
+test('withdrawals named on import become cash purchases; ones already recorded are listed with the statement',{skip},async()=>{
+  const imports=require(path.join(compiled,'imports.js'));
+  // A fictional bank statement already read, waiting for a decision.
+  const statement={bank:'戊銀行',statementType:'account',statementMonth:'2027-01',accounts:[],rows:[
+    {account:'',txnDate:'2027-01-05',description:'現金提 ATM',memo:'',amount:-20000,currency:'TWD',cardPayment:false},
+    {account:'',txnDate:'2027-01-05',description:'現金提 ATM',memo:'',amount:-20000,currency:'TWD',cardPayment:false},
+    {account:'',txnDate:'2027-01-09',description:'跨行轉 行動網',memo:'',amount:-50000,currency:'TWD',cardPayment:false}]};
+  const id='00000000-0000-4000-8000-0000000000aa';
+  await query("INSERT INTO statement_imports (id, ledger_id, name, sha256, bytes, status, statement) VALUES ($1, 'unit', '戊銀行_2027年01月_綜合對帳單.pdf', 'sha-cash', '\\x00', 'parsed', $2)",[id,JSON.stringify(statement)]);
+  await repo.addCashSpend({month:'2027-01',label:'腳踏車',amount:8000,fromBank:true});
+  const item=(await imports.listImports()).items.find(entry=>entry.id===id);
+  assert.deepEqual(item.cashRecorded.map(entry=>[entry.label,entry.amount]),[['腳踏車',8000]]);
+  await imports.decideImport(id,'import','tester',[{month:'2027-01',label:'手機',amount:20000}]);
+  const rows=await query("SELECT label, amount::int, from_bank FROM cash_spend WHERE month='2027-01' ORDER BY label");
+  assert.deepEqual(rows.map(row=>[row.label,row.amount,row.from_bank]),[['手機',20000,true],['腳踏車',8000,true]]);
+});

@@ -156,3 +156,27 @@ export function applyCashSpend(data: CashflowData, items: CashSpend[]): Cashflow
       .map(item => ({ month: item.month, label: WITHDRAWAL_GROUP, amount: -item.amount })) : [])] } : {}),
   };
 }
+
+/** Single withdrawals from this amount up are asked about when their statement is imported. */
+export const WITHDRAWAL_ASK_FROM = 10000;
+/**
+ * A cash withdrawal, by the statement's wording: "提款" or "現金提", never a transfer ("轉"), so moving money between
+ * one's own accounts (跨行轉, 轉帳支取, CD轉出) and e-wallet top-ups (轉帳提 …) are not taken for cash.
+ */
+export const isCashWithdrawal = (description: string) => /提款|現金提/.test(description) && !/轉/.test(description);
+export type Withdrawal = { index: number; txnDate: string; description: string; amount: number };
+
+/**
+ * The large withdrawals of a statement still worth asking about. Cash purchases already recorded for the month
+ * (`recorded`, NT$) account for the earliest withdrawals first; those are returned as covered instead.
+ */
+export function withdrawalsToAsk(rows: { txnDate: string; description: string; amount: number; currency?: string }[], recorded: number) {
+  const large = rows.map((row, index) => ({ index, txnDate: row.txnDate, description: row.description, amount: -row.amount, currency: row.currency ?? 'TWD' }))
+    .filter(row => row.currency === 'TWD' && row.amount >= WITHDRAWAL_ASK_FROM && isCashWithdrawal(row.description))
+    .sort((a, b) => a.txnDate.localeCompare(b.txnDate) || a.index - b.index)
+    .map(({ currency: _currency, ...row }) => row);
+  const ask: Withdrawal[] = []; const covered: Withdrawal[] = [];
+  let left = recorded;
+  for (const row of large) { if (left > 0) { covered.push(row); left -= row.amount; } else ask.push(row); }
+  return { ask, covered };
+}

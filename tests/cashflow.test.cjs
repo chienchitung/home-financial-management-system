@@ -6,7 +6,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'cashflow-unit-'));
 execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/cashflow.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
-const {summarizeCashflow,cashflowYears,emergencyMonths,applyCashSpend}=require(path.join(temporary,'cashflow.js'));
+const {summarizeCashflow,cashflowYears,emergencyMonths,applyCashSpend,isCashWithdrawal,withdrawalsToAsk}=require(path.join(temporary,'cashflow.js'));
 test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
 const row=(month,fields={})=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:30000,oneoffSpend:0,invested:0,complete:true,...fields});
 
@@ -90,4 +90,15 @@ test('a cash purchase from withdrawn cash leaves total spending alone; one outsi
   const added=summarizeCashflow(applyCashSpend(data,[{id:'b',month:'2026-05',label:'二手家具',amount:5000,fromBank:false}]));
   assert.deepEqual([added.daily.average,added.oneoffTotal],[45000,5000]);
   assert.equal(applyCashSpend(data,[]).months,data.months);
+});
+
+test('only large cash withdrawals are asked about, and recorded purchases cover the earliest ones',()=>{
+  for (const text of ['現金提 ＡＴＭ','CD提款','跨行提款','ATM提款']) assert.equal(isCashWithdrawal(text),true,text);
+  for (const text of ['跨行轉 行動網','轉帳提 街口','轉帳支取','CD轉出','行動跨轉','手機轉帳','媒體轉帳','轉支']) assert.equal(isCashWithdrawal(text),false,text);
+  const rows=[{txnDate:'2026-12-18',description:'CD提款',amount:-10000},{txnDate:'2026-12-05',description:'現金提 ATM',amount:-20000},
+    {txnDate:'2026-12-05',description:'現金提 ATM',amount:-20000},{txnDate:'2026-12-07',description:'現金提 ATM',amount:-3000},
+    {txnDate:'2026-12-09',description:'跨行轉 行動網',amount:-50000},{txnDate:'2026-12-10',description:'CD提款',amount:-30000,currency:'USD'}];
+  assert.deepEqual(withdrawalsToAsk(rows,0).ask.map(row=>[row.txnDate,row.amount]),[['2026-12-05',20000],['2026-12-05',20000],['2026-12-18',10000]]);
+  const some=withdrawalsToAsk(rows,30000);
+  assert.deepEqual([some.covered.length,some.ask.map(row=>row.txnDate)],[2,['2026-12-18']]);
 });
