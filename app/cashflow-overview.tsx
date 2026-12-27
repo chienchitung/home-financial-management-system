@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cashflowYears, emergencyMonths, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type CashIncome, type Range } from '../lib/cashflow';
+import { cashflowYears, emergencyMonths, monthIncome, summarizeCashflow, type CashflowData, type CashflowMonth, type CashIncome, type CashSpend, type Range } from '../lib/cashflow';
 import { money } from '../lib/summary';
 import { Icon } from './icons';
 
@@ -86,6 +86,7 @@ export function CashflowOverview() {
           <li key={group.label}><div><span>{group.label}</span><b>{money(group.amount)}</b></div>
             <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.oneoffTotal) }}/></span></li>)}</ul>
           : <p className="empty-state">這段期間沒有大額支出。</p>}
+        {data.cashSpend && <CashEditor kind="spend" items={data.cashSpend} onChanged={load}/>}
       </section>
     </div>
     <div className="overview-split extras">
@@ -96,7 +97,7 @@ export function CashflowOverview() {
           <li key={group.label}><div><span>{group.label}</span><b>{money(group.amount)}</b></div>
             <span className="share" aria-hidden="true"><span style={{ width: percent(group.amount / summary.onetimeIncome) }}/></span></li>)}</ul>
           : <p className="empty-state">這段期間沒有一次性收入。</p>}
-        {data.cashIncome && <CashIncomeEditor items={data.cashIncome} onChanged={load}/>}
+        {data.cashIncome && <CashEditor kind="income" items={data.cashIncome} onChanged={load}/>}
       </section>
       <section className="panel" aria-labelledby="invest-title">
         <div className="section-title"><h2 id="invest-title">投資淨投入</h2><strong className="figure">{money(summary.investedTotal)}</strong></div>
@@ -112,8 +113,18 @@ export function CashflowOverview() {
   </>;
 }
 
-/** Income received in cash never shows on a statement, so it is entered here by hand. */
-function CashIncomeEditor({ items, onChanged }: { items: CashIncome[]; onChanged: () => Promise<void> }) {
+const CASH_TEXT = {
+  income: { title: '現金收入', saved: '已記下這筆現金收入。', placeholder: '例如：講師費', url: '/api/cash-income',
+    hint: '沒有進銀行的收入（例如現金領的講師費）記在這裡，會算進那個月的一次性收入。' },
+  spend: { title: '現金大額支出', saved: '已記下這筆現金支出。', placeholder: '例如：手機', url: '/api/cash-spend',
+    hint: '用現金付的大筆支出記在這裡。從銀行領的現金已算在那個月的日常支出（現金與儲值），記下後會移到大額支出，總支出不變；月份請選領錢的那個月。' },
+};
+
+/**
+ * Cash never shows what it was for on a statement, so cash income and large cash purchases are entered here by hand.
+ */
+function CashEditor({ kind, items, onChanged }: { kind: 'income' | 'spend'; items: (CashIncome | CashSpend)[]; onChanged: () => Promise<void> }) {
+  const text = CASH_TEXT[kind];
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const thisMonth = new Date().toISOString().slice(0, 7);
@@ -128,22 +139,25 @@ function CashIncomeEditor({ items, onChanged }: { items: CashIncome[]; onChanged
     finally { setBusy(false); }
   };
   return <details className="cash-income">
-    <summary>現金收入{items.length > 0 && `（${items.length} 筆）`}</summary>
-    <small>沒有進銀行的收入（例如現金領的講師費）記在這裡，會算進那個月的一次性收入。</small>
+    <summary>{text.title}{items.length > 0 && `（${items.length} 筆）`}</summary>
+    <small>{text.hint}</small>
     {items.length > 0 && <ul className="cash-income-list">{items.map(item => <li key={item.id}>
-      <span>{item.month.slice(0, 4)} 年 {monthLabel(item.month)}・{item.label}</span><b>{money(item.amount)}</b>
+      <span>{item.month.slice(0, 4)} 年 {monthLabel(item.month)}・{item.label}{'fromBank' in item && !item.fromBank && <small>（未經銀行）</small>}</span><b>{money(item.amount)}</b>
       <button type="button" className="small danger-text" disabled={busy} aria-label={`刪除 ${item.month} ${item.label}`}
-        onClick={() => { if (window.confirm(`刪除「${item.label} ${money(item.amount)}」？`)) call(`/api/cash-income?id=${item.id}`, { method: 'DELETE' }, '已刪除。'); }}>刪除</button>
+        onClick={() => { if (window.confirm(`刪除「${item.label} ${money(item.amount)}」？`)) call(`${text.url}?id=${item.id}`, { method: 'DELETE' }, '已刪除。'); }}>刪除</button>
     </li>)}</ul>}
     <form className="cash-income-form" onSubmit={async event => {
       event.preventDefault(); const form = event.currentTarget; const values = new FormData(form);
-      const saved = await call('/api/cash-income', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ month: values.get('month'), label: values.get('label'), amount: Number(values.get('amount')) }) }, '已記下這筆現金收入。');
+      const saved = await call(text.url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: values.get('month'), label: values.get('label'), amount: Number(values.get('amount')),
+          ...(kind === 'spend' ? { fromBank: values.get('source') !== 'cash' } : {}) }) }, text.saved);
       if (saved) form.reset();
     }}>
       <label>月份<input name="month" type="month" required max={thisMonth} defaultValue={thisMonth}/></label>
-      <label>項目<input name="label" required maxLength={40} placeholder="例如：講師費"/></label>
+      <label>項目<input name="label" required maxLength={40} placeholder={text.placeholder}/></label>
       <label>金額<input name="amount" type="number" inputMode="numeric" min="1" max="999999999" step="1" required/></label>
+      {kind === 'spend' && <label>錢從哪來<select name="source" defaultValue="bank">
+        <option value="bank">從銀行領的現金</option><option value="cash">手上的現金收入</option></select></label>}
       <button className="primary" disabled={busy}>新增</button>
     </form>
     {message && <p className="cash-income-message" role="status">{message}</p>}

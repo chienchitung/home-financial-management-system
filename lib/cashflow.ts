@@ -29,8 +29,16 @@ export type OneoffItem = { month: string; label: string; amount: number };
 export type CashOnHand = { month: string; amount: number };
 /** Income received in cash and entered by hand; already included in the months' one-time income. */
 export type CashIncome = { id: string; month: string; label: string; amount: number };
+/**
+ * A large purchase paid in cash, entered by hand. Paid with cash drawn from the bank (fromBank), the withdrawal is
+ * already in that month's daily spending, so the amount moves from daily to one-off spending; paid with cash that
+ * never went through a bank, it is added as one-off spending.
+ */
+export type CashSpend = { id: string; month: string; label: string; amount: number; fromBank: boolean };
 export type CashflowData = { available: boolean; months: CashflowMonth[]; oneoff: OneoffItem[]; incomeOneoff?: OneoffItem[]; cash?: CashOnHand;
   cashIncome?: CashIncome[];
+  /** Already applied to months, oneoff and dailyGroups by applyCashSpend; listed for editing. */
+  cashSpend?: CashSpend[];
   /** Daily spending per kind and month, when the database classifies it. */
   dailyGroups?: OneoffItem[] };
 
@@ -125,4 +133,26 @@ function rates(months: CashflowMonth[]) {
 /** How many months of average daily spending the bank balances would cover. */
 export function emergencyMonths(cash: CashOnHand | undefined, dailyAverage: number) {
   return cash && dailyAverage > 0 ? cash.amount / dailyAverage : undefined;
+}
+
+/** The daily-spending kind that bank withdrawals are classified under. */
+export const WITHDRAWAL_GROUP = '現金與儲值';
+
+/** Folds hand-entered cash purchases into the months: see CashSpend. */
+export function applyCashSpend(data: CashflowData, items: CashSpend[]): CashflowData {
+  if (!items.length) return { ...data, cashSpend: items };
+  const months = data.months.map(row => {
+    const own = items.filter(item => item.month === row.month);
+    if (!own.length) return row;
+    const moved = own.filter(item => item.fromBank).reduce((sum, item) => sum + item.amount, 0);
+    const total = own.reduce((sum, item) => sum + item.amount, 0);
+    return { ...row, dailySpend: row.dailySpend - moved, oneoffSpend: row.oneoffSpend + total };
+  });
+  const hasWithdrawals = (data.dailyGroups ?? []).some(item => item.label === WITHDRAWAL_GROUP);
+  return {
+    ...data, months, cashSpend: items,
+    oneoff: [...data.oneoff, ...items.map(item => ({ month: item.month, label: item.label, amount: item.amount }))],
+    ...(data.dailyGroups ? { dailyGroups: [...data.dailyGroups, ...(hasWithdrawals ? items.filter(item => item.fromBank)
+      .map(item => ({ month: item.month, label: WITHDRAWAL_GROUP, amount: -item.amount })) : [])] } : {}),
+  };
 }

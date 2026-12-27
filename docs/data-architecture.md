@@ -207,6 +207,7 @@ FROM bills ORDER BY month, title;
 | `statement_imports` | Drive 傳來的每份 PDF：原檔（`bytes`）、雜湊、狀態（received／parsed／failed／imported／skipped）、讀出的內容與核對結果。舊帳單補存的原檔狀態為 imported，`note` 註明補存。 |
 | `statement_files` | 補存原檔前，用檔名對應 Drive 檔案 ID 的對照表；原檔都已存入 `statement_imports` 後只作備援。 |
 | `cash_income` | 手動記錄的現金收入（月份、名稱、金額）。 |
+| `cash_spend` | 手動記錄的現金大額支出；`from_bank` 為真時只把金額從日常支出改列大額支出（程式在 `lib/cashflow.ts` 的 `applyCashSpend` 處理）。 |
 | `app_settings` | 加密後的 Gemini API key、同步金鑰雜湊等設定。 |
 
 讀取用的檢視表（`cashflow_monthly`、`cashflow_oneoff`、`cashflow_income_oneoff`、`cashflow_daily_groups`、`asset_balances`、`fx_rates` 等）含交易分類規則與私人帳戶資訊，只存在資料庫，不在這個儲存庫。程式找不到這些檢視表時，總覽與資產頁顯示「還沒有資料」，不會出錯。

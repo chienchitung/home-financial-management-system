@@ -6,7 +6,7 @@ import { attachment as fileAttachment, attachmentError, attachmentTypes, checkAt
 import { apply, directory, orphanedAttachment, emptyLedger, LedgerError, mutate as mutateFile, present, read as readFile } from './store';
 import { autoSettleCandidates, needsPayment, shiftMonth, taipeiToday } from './summary';
 import type { AssetData } from './assets';
-import type { CashflowData } from './cashflow';
+import { applyCashSpend, type CashflowData } from './cashflow';
 import { decryptSecret, encryptSecret, keyHint, type GeminiSettings } from './settings';
 import { DEFAULT_GEMINI_MODEL } from './gemini';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -406,8 +406,8 @@ export async function loadCashflow(): Promise<CashflowData> {
   if (mode === 'unavailable') throw new StorageUnavailable();
   // Statements are only imported into the database; local files have none.
   if (mode === 'file') return { available: false, months: [], oneoff: [] };
-  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null; cash_income: string | null; daily_groups: string | null }>(
-    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances, to_regclass('cash_income')::text AS cash_income, to_regclass('cashflow_daily_groups')::text AS daily_groups");
+  const exists = await pool().query<{ monthly: string | null; oneoff: string | null; income: string | null; balances: string | null; cash_income: string | null; daily_groups: string | null; cash_spend: string | null }>(
+    "SELECT to_regclass('cashflow_monthly')::text AS monthly, to_regclass('cashflow_oneoff')::text AS oneoff, to_regclass('cashflow_income_oneoff')::text AS income, to_regclass('asset_balances')::text AS balances, to_regclass('cash_income')::text AS cash_income, to_regclass('cashflow_daily_groups')::text AS daily_groups, to_regclass('cash_spend')::text AS cash_spend");
   if (!exists.rows[0]?.monthly) return { available: false, months: [], oneoff: [] };
   const months = await pool().query(
     `SELECT month, salary, other_income, invest_income, onetime_income, daily_spend, oneoff_spend, invested, complete,
@@ -430,7 +430,11 @@ export async function loadCashflow(): Promise<CashflowData> {
   const dailyGroups = exists.rows[0].daily_groups
     ? await pool().query('SELECT month, label, amount FROM cashflow_daily_groups ORDER BY month, label')
     : { rows: [] };
-  return {
+  const cashSpend = exists.rows[0].cash_spend
+    ? await pool().query<{ id: string; month: string; label: string; amount: string; from_bank: boolean }>(
+      'SELECT id, month, label, amount, from_bank FROM cash_spend WHERE ledger_id = $1 ORDER BY month DESC, created_at DESC', [ledgerId()])
+    : { rows: [] };
+  return applyCashSpend({
     available: true,
     dailyGroups: dailyGroups.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
     cashIncome: cashIncome.rows.map(row => ({ id: row.id, month: row.month, label: row.label, amount: Number(row.amount) })),
@@ -441,7 +445,25 @@ export async function loadCashflow(): Promise<CashflowData> {
       ...(row.bought != null && row.dca != null ? { bought: Number(row.bought), dca: Number(row.dca) } : {}) })),
     oneoff: oneoff.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
     incomeOneoff: income.rows.map(row => ({ month: row.month, label: row.label, amount: Number(row.amount) })),
-  };
+  }, cashSpend.rows.map(row => ({ id: row.id, month: row.month, label: row.label, amount: Number(row.amount), fromBank: row.from_bank })));
+}
+
+/** Records a large purchase paid in cash; see CashSpend in lib/cashflow.ts for how it is counted. */
+export async function addCashSpend(input: { month: string; label: string; amount: number; fromBank: boolean }) {
+  if (storageMode() !== 'postgres') throw new LedgerError('現金支出只能記在雲端資料庫。');
+  await ready();
+  const { rows } = await pool().query<{ id: string }>(
+    'INSERT INTO cash_spend (ledger_id, month, label, amount, from_bank) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    [ledgerId(), input.month, input.label, input.amount, input.fromBank]);
+  return rows[0].id;
+}
+
+export async function deleteCashSpend(id: string) {
+  if (storageMode() !== 'postgres') throw new LedgerError('現金支出只能記在雲端資料庫。');
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new LedgerError('找不到這筆現金支出。');
+  await ready();
+  const { rowCount } = await pool().query('DELETE FROM cash_spend WHERE id = $1 AND ledger_id = $2', [id, ledgerId()]);
+  if (!rowCount) throw new LedgerError('找不到這筆現金支出。');
 }
 
 /** Records income received in cash. The cash-flow views count it as one-time income of that month. */

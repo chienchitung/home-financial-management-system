@@ -6,7 +6,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.cwd();const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'cashflow-unit-'));
 execFileSync(path.join(root,'node_modules/.bin/tsc'),['lib/cashflow.ts','--outDir',temporary,'--module','commonjs','--target','ES2022','--skipLibCheck','--ignoreConfig']);
-const {summarizeCashflow,cashflowYears,emergencyMonths}=require(path.join(temporary,'cashflow.js'));
+const {summarizeCashflow,cashflowYears,emergencyMonths,applyCashSpend}=require(path.join(temporary,'cashflow.js'));
 test.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
 const row=(month,fields={})=>({month,salary:60000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:30000,oneoffSpend:0,invested:0,complete:true,...fields});
 
@@ -79,4 +79,15 @@ test('daily spending groups add up within the period only',()=>{
     dailyGroups:[{month:'2025-12',label:'餐飲',amount:9999},{month:'2026-01',label:'餐飲',amount:10000},{month:'2026-02',label:'餐飲',amount:8000},{month:'2026-02',label:'交通',amount:30000}]};
   assert.deepEqual(summarizeCashflow(data).dailyGroups,[{label:'交通',amount:30000},{label:'餐飲',amount:18000}]);
   assert.deepEqual(summarizeCashflow({available:true,months:[row('2026-01')],oneoff:[]}).dailyGroups,[]);
+});
+
+test('a cash purchase from withdrawn cash leaves total spending alone; one outside the bank adds to it',()=>{
+  const data={available:true,months:[row('2026-05',{dailySpend:45000})],oneoff:[],dailyGroups:[{month:'2026-05',label:'現金與儲值',amount:32000},{month:'2026-05',label:'餐飲',amount:13000}]};
+  const moved=summarizeCashflow(applyCashSpend(data,[{id:'a',month:'2026-05',label:'手機',amount:30000,fromBank:true}]));
+  assert.deepEqual([moved.daily.average,moved.oneoffTotal],[15000,30000]);
+  assert.deepEqual(moved.oneoffGroups,[{label:'手機',amount:30000}]);
+  assert.deepEqual(moved.dailyGroups,[{label:'餐飲',amount:13000},{label:'現金與儲值',amount:2000}]);
+  const added=summarizeCashflow(applyCashSpend(data,[{id:'b',month:'2026-05',label:'二手家具',amount:5000,fromBank:false}]));
+  assert.deepEqual([added.daily.average,added.oneoffTotal],[45000,5000]);
+  assert.equal(applyCashSpend(data,[]).months,data.months);
 });

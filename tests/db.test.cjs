@@ -41,7 +41,7 @@ test('a new database creates the schema and an empty household ledger',{skip},as
   const ledger=await repo.loadLedger();
   assert.deepEqual([ledger.bills.length,ledger.drafts.length,ledger.salary],[0,0,50000]);
   const tables=(await query(`SELECT table_name FROM information_schema.tables WHERE table_schema=$1 AND table_type='BASE TABLE' ORDER BY 1`,[schema])).map(row=>row.table_name);
-  assert.deepEqual(tables,['app_settings','attachments','bank_transactions','bills','cash_income','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules','statement_files','statement_imports']);
+  assert.deepEqual(tables,['app_settings','attachments','bank_transactions','bills','cash_income','cash_spend','completed_months','draft_rows','drafts','entries','households','investments','ledger_events','ledgers','salary_receipts','schedules','statement_files','statement_imports']);
   process.env.LEDGER_DEFAULT_SALARY='61000';
   try{assert.equal((await repo.loadLedger()).salary,61000);}finally{process.env.LEDGER_DEFAULT_SALARY='50000';}
 });
@@ -206,4 +206,21 @@ test('statements from Drive are read, reviewed, imported once, and settle their 
     assert.deepEqual([statement.rows.length,statement.file],[1,{href:`/api/imports/${old.id}/file`,inDrive:false}]);
     assert.deepEqual(await imports.filesToUpload([{id:'drive-old',name:'丁銀行_2025年03月_信用卡電子帳單.pdf'}]),{upload:[],archive:[]});
   }finally{fake.kill();delete process.env.GEMINI_API_BASE;}
+});
+
+test('cash purchases move withdrawn cash from daily to one-off spending, or add cash that skipped the bank',{skip},async()=>{
+  // Stand-ins for the private views, with fictional figures.
+  await query("CREATE VIEW cashflow_monthly AS SELECT '2026-03'::text AS month, 60000 AS salary, 0 AS other_income, 0 AS invest_income, 0 AS onetime_income, 50000 AS daily_spend, 0 AS oneoff_spend, 0 AS invested, true AS complete");
+  await query("CREATE VIEW cashflow_daily_groups AS SELECT '2026-03'::text AS month, '現金與儲值'::text AS label, 40000 AS amount");
+  const phone=await repo.addCashSpend({month:'2026-03',label:'手機',amount:30000,fromBank:true});
+  await repo.addCashSpend({month:'2026-03',label:'二手家具',amount:5000,fromBank:false});
+  const data=await repo.loadCashflow();
+  assert.deepEqual([data.months[0].dailySpend,data.months[0].oneoffSpend],[20000,35000]);
+  assert.deepEqual(data.oneoff.map(item=>item.label).sort(),['二手家具','手機']);
+  assert.equal(data.dailyGroups.filter(item=>item.label==='現金與儲值').reduce((sum,item)=>sum+item.amount,0),10000);
+  assert.deepEqual(data.cashSpend.map(item=>[item.label,item.fromBank]),[['二手家具',false],['手機',true]]);
+  await repo.deleteCashSpend(phone);
+  assert.equal((await repo.loadCashflow()).months[0].dailySpend,50000);
+  await assert.rejects(repo.deleteCashSpend(phone),/找不到/);
+  await query('DROP VIEW cashflow_monthly; DROP VIEW cashflow_daily_groups');
 });

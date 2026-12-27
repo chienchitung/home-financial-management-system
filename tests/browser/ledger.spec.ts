@@ -484,3 +484,27 @@ test('a card bill shows its statement lines and a link to the PDF', async ({ pag
   await expect(editor.getByRole('row').filter({hasText:'超市'})).toContainText('NT$ 1,500');
   expect(decodeURIComponent(asked)).toContain(`title=乙信用卡&month=${month}`);
 });
+
+test('a cash purchase is recorded under one-off spending with where the cash came from', async ({ page }) => {
+  // Fictional figures; the cash entries are mocked so the test touches no database.
+  let items:Record<string,unknown>[]=[];
+  const months=[{month:'2026-04',salary:50000,otherIncome:0,investIncome:0,onetimeIncome:0,dailySpend:20000,oneoffSpend:0,invested:0,complete:true}];
+  await page.route('**/api/cashflow',route=>route.fulfill({json:{available:true,months,oneoff:[],cashIncome:[],cashSpend:items}}));
+  const posted:unknown[]=[];
+  await page.route('**/api/cash-spend**',async route=>{
+    const body=route.request().postDataJSON(); posted.push(body);
+    items=[{id:'00000000-0000-4000-8000-000000000003',...body},...items]; return route.fulfill({json:{id:'x'}});
+  });
+  await page.goto('/');
+  const editor=page.locator('details.cash-income').filter({hasText:'現金大額支出'});
+  await editor.locator('summary').click();
+  await editor.getByLabel('月份').fill('2026-04');
+  await editor.getByLabel('項目').fill('二手家具');
+  await editor.getByLabel('金額').fill('5000');
+  await editor.getByLabel('錢從哪來').selectOption('cash');
+  await editor.getByRole('button',{name:'新增'}).click();
+  await expect(editor.getByRole('status')).toHaveText('已記下這筆現金支出。');
+  expect(posted).toEqual([{month:'2026-04',label:'二手家具',amount:5000,fromBank:false}]);
+  await expect(editor.locator('summary')).toHaveText('現金大額支出（1 筆）');
+  await expect(editor.locator('li')).toContainText('（未經銀行）');
+});
